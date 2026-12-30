@@ -13,11 +13,11 @@ const METIERS = {
   'Climatisation': 'M12 2v20M3 7l18 10M21 7L3 17',
   'Serrurier': 'M8 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 12h10M18 12v4'
 };
-const VILLES = ['Agadir','Casablanca','Fès','Marrakech','Meknès','Oujda','Rabat','Tanger'];
+const VILLES = ['Agadir','Casablanca','Fès','Marrakech','Meknès','Oujda','Rabat','Tanger','Témara'];
 const VERIFS = {id: ['Identité', 15], metier: ['Métier', 15], ref: ['Références', 10]};
 const CRITERES = ['Qualité', 'Ponctualité', 'Prix respecté', 'Propreté'];
 
-const ZONES = {e1: {arr: 'Hay Hassani', quartier: 'Oulfa'}, e2: {arr: 'Sidi Moumen', quartier: 'Hay Anassi'}, e3: {arr: 'Maârif', quartier: 'Derb Ghallef'}, e4: {arr: 'Yacoub El Mansour', quartier: 'Hay El Fath'}, e8: {arr: 'Aïn Chock', quartier: 'Sidi Maârouf'}, e10: {arr: 'Agdal-Ryad', quartier: 'Agdal'}};
+const ZONES = {e6: {arr: 'Zouagha', quartier: 'Bensouda'}, e7: {arr: 'Beni Makada', quartier: 'Bendibane'}, e11: {arr: 'Hamria', quartier: 'Hamria (Ville Nouvelle)'}, e13: {arr: 'Témara', quartier: 'Massira 1'}, e1: {arr: 'Hay Hassani', quartier: 'Oulfa'}, e2: {arr: 'Sidi Moumen', quartier: 'Hay Anassi'}, e3: {arr: 'Maârif', quartier: 'Derb Ghallef'}, e4: {arr: 'Yacoub El Mansour', quartier: 'Hay El Fath'}, e8: {arr: 'Aïn Chock', quartier: 'Sidi Maârouf'}, e10: {arr: 'Agdal-Ryad', quartier: 'Agdal'}};
 // Profils d'exemple : [id, nom, métier, ville, expérience, déplacement, vérifs, nb notes, moyennes par critère]
 const EXEMPLES = [
   ['e1','Youssef B.','Plombier','Casablanca',14,150,['id','metier','ref'],42,[4.8,4.6,4.7,4.5]],
@@ -31,7 +31,8 @@ const EXEMPLES = [
   ['e9','Anas K.','Climatisation','Agadir',5,180,['id','metier'],7,[4.6,4.9,4.4,4.8]],
   ['e10','Driss F.','Serrurier','Rabat',12,150,['id','metier','ref'],25,[4.7,4.6,4.1,4.8]],
   ['e11','Abdellah H.','Plombier','Meknès',10,100,['id','metier'],16,[4.4,4.0,4.5,4.2]],
-  ['e12','Karim N.','Peintre','Oujda',3,80,[],4,[4.0,3.5,4.2,3.7]]
+  ['e12','Karim N.','Peintre','Oujda',3,80,[],4,[4.0,3.5,4.2,3.7]],
+  ['e13','Nabil S.','Électricien','Témara',7,120,['id','metier'],13,[4.3,4.4,4.1,4.5]]
 ].map(([id,nom,metier,ville,exp,prix,verifs,n,notes]) => ({id,nom,metier,ville,exp,prix,verifs,n,notes,bio:'',exemple:true,...ZONES[id]}));
 
 // ---------- État, gardé dans ce navigateur ----------
@@ -55,10 +56,10 @@ function bilan(a) {
 }
 
 // ---------- Quartiers ----------
-// La valeur du menu est « arrondissement|quartier » ; un quartier vide veut dire tout l'arrondissement.
+// La valeur du menu est « secteur|quartier » ; un quartier vide veut dire tout le secteur.
 const zone = p => { const [arr = '', quartier = ''] = $(p + '-quartier').value.split('|'); return {arr, quartier}; };
 const lieu = x => [x.quartier || x.arr, x.ville].filter(Boolean).join(', ');
-// 0 : même quartier, 1 : même arrondissement, 2 : ailleurs dans la ville, 3 : autre ville
+// 0 : même quartier, 1 : même secteur, 2 : ailleurs dans la ville, 3 : autre ville
 const distance = (a, z) => a.ville !== z.ville ? 3 : !z.arr ? 0 : a.arr !== z.arr ? 2 : !z.quartier || a.quartier === z.quartier ? 0 : 1;
 function menuQuartier(p) {
   const s = $(p + '-quartier'), arr = QUARTIERS[$(p + '-ville').value];
@@ -85,7 +86,7 @@ function liste() {
   $('count').textContent = `${r.length} artisan${r.length > 1 ? 's' : ''}${v ? ' à ' + v : ''}`;
   $('list').innerHTML = r.map(([a, b]) => `<article class="card">
     <div><h3>${esc(a.nom)}</h3><p>${esc(a.metier)}, ${esc(lieu(a))}</p>
-    ${z.arr ? `<p><b>${[z.quartier ? 'Dans votre quartier' : 'Dans votre arrondissement', 'Même arrondissement', 'Ailleurs à ' + v][pres(a)]}</b></p>` : ''}<p class="note">${b.n ? `${fr(b.moy)}/5 sur ${b.n} chantier${b.n > 1 ? 's' : ''}` : 'Pas encore noté'}. Déplacement ${a.prix} DH</p></div>
+    ${z.arr ? `<p><b>${[z.quartier ? 'Dans votre quartier' : 'Dans votre secteur', 'Même secteur', 'Ailleurs à ' + v][pres(a)]}</b></p>` : ''}<p class="note">${b.n ? `${fr(b.moy)}/5 sur ${b.n} chantier${b.n > 1 ? 's' : ''}` : 'Pas encore noté'}. Déplacement ${a.prix} DH</p></div>
     ${pastille(a, b)}${verifs(a)}<button class="btn alt" data-voir="${a.id}">Voir le profil</button></article>`).join('')
     || '<div class="empty"><h3>Aucun artisan pour cette recherche</h3><p>Publiez votre demande ou élargissez les filtres.</p><button class="btn" data-reset>Effacer les filtres</button></div>';
   $('cats').innerHTML = Object.entries(METIERS).map(([nom, d]) =>
