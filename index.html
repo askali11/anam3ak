@@ -77,8 +77,8 @@ nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var
 <div class="wrap">
   <div class="cats" id="cats" role="group" aria-label="Métiers"></div>
   <div class="tools" id="res"><h2 id="count" aria-live="polite"></h2>
-    <label class="check"><input type="checkbox" id="f-verif">Entièrement vérifiés</label>
-    <select id="f-tri" aria-label="Trier"><option value="score">Meilleur score</option><option value="n">Plus de chantiers notés</option><option value="prix">Déplacement le moins cher</option></select>
+    <div id="tri" class="row"><label class="check"><input type="checkbox" id="f-verif">Entièrement vérifiés</label>
+    <select id="f-tri" aria-label="Trier"><option value="score">Meilleur score</option><option value="n">Plus de chantiers notés</option><option value="prix">Déplacement le moins cher</option></select></div>
   </div>
   <p id="proche"></p>
   <p class="note">Les fiches marquées « Exemple » sont inventées pour la démonstration. <a href="#confiance">Comment le score est calculé</a></p>
@@ -159,7 +159,7 @@ nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var
     <div id="fiche"></div>
     <form class="form" id="join">
       <h3 class="full">Vous êtes artisan ? Créez votre fiche</h3>
-      <p class="full">Elle sera mise en ligne après vérification de votre identité, de votre métier et de vos références.</p>
+      <p class="full">Elle sera mise en ligne après vérification de votre identité, de votre métier et de vos références. Seules les personnes inscrites peuvent la voir.</p>
       <label>Nom affiché<input id="j-nom" required minlength="2" maxlength="40"></label>
       <label>Métier<select id="j-metier" required></select></label>
       <label>Ville<select id="j-ville" required></select></label>
@@ -200,6 +200,6 @@ dialog::backdrop{background:#0b0d28b3}
 
 <script src="quartiers.js?v=3"></script>
 <script src="api.js?v=3"></script>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

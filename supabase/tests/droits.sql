@@ -68,8 +68,10 @@ select pg_temp.egal((select score from artisans_publics), 36, 'score avec une no
 
 set request.jwt.claim.sub = '';
 set role anon;
-select pg_temp.egal((select count(*) from artisans_publics), 1::bigint, 'visiteur : annuaire visible');
-select pg_temp.egal((select count(*) from avis_publics), 1::bigint, 'visiteur : avis visibles');
+select pg_temp.refuse('select * from artisans_publics');
+select pg_temp.refuse('select * from avis_publics');
+select pg_temp.refuse('select compte_verifie()');
+select pg_temp.egal((select row_to_json(x)::text from apercu_annuaire() x), '{"metier":"Plombier","ville":"Casablanca","nombre":1,"exemples":0}', 'visiteur : seulement des nombres');
 select pg_temp.refuse('select * from profils');
 select pg_temp.refuse('select * from artisans');
 select pg_temp.refuse('select * from demandes');
@@ -77,7 +79,19 @@ select pg_temp.refuse('select * from notes');
 select pg_temp.refuse('select est_admin()');
 select pg_temp.refuse('delete from artisans_publics');
 
-set role authenticated;
+-- Adresse non confirmée, compte inconnu ou bloqué : rien. Compte confirmé : tout l'annuaire.
+reset role; update auth.users set email_confirmed_at = null where id = '00000000-0000-0000-0000-0000000000c2'; set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c2';
+select pg_temp.egal((select count(*) from artisans_publics) + (select count(*) from avis_publics), 0::bigint, 'adresse non confirmée');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000ff';
+select pg_temp.egal((select count(*) from artisans_publics), 0::bigint, 'compte inconnu');
+reset role; update auth.users set email_confirmed_at = now() where id = '00000000-0000-0000-0000-0000000000c2'; set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c2';
+select pg_temp.egal((select count(*) from artisans_publics) + (select count(*) from avis_publics), 2::bigint, 'adresse confirmée');
+reset role; update profils set bloque = true where id = '00000000-0000-0000-0000-0000000000c1'; set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
+select pg_temp.egal((select count(*) from artisans_publics), 0::bigint, 'compte bloqué');
+
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
 update artisans set metier = 'Peintre';
 select pg_temp.egal((select statut from artisans), 'en_attente', 'changer de métier relance la vérification');

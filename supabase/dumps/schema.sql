@@ -333,6 +333,19 @@ end $$;
 
 
 --
+-- Name: apercu_annuaire(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.apercu_annuaire() RETURNS TABLE(metier text, ville text, nombre integer, exemples integer)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select metier, ville, count(*)::int, (count(*) filter (where exemple))::int
+  from public.artisans where statut = 'valide' group by metier, ville order by metier, ville;
+$$;
+
+
+--
 -- Name: choisir_artisan(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -350,6 +363,19 @@ begin
     where id = p_demande and client_id = auth.uid() and etape = 'publiee';
   if not found then raise exception 'Demande introuvable ou déjà attribuée'; end if;
 end $$;
+
+
+--
+-- Name: compte_verifie(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.compte_verifie() RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select exists (select 1 from auth.users where id = auth.uid() and email_confirmed_at is not null)
+    and not exists (select 1 from public.profils where id = auth.uid() and bloque);
+$$;
 
 
 --
@@ -719,7 +745,7 @@ CREATE VIEW public.artisans_publics AS
             avg(notes.proprete) AS proprete
            FROM public.notes
           WHERE ((notes.artisan_id = a.id) AND (NOT notes.masque))) n)
-  WHERE (a.statut = 'valide'::text);
+  WHERE ((a.statut = 'valide'::text) AND ( SELECT public.compte_verifie() AS compte_verifie));
 
 
 --
@@ -736,7 +762,7 @@ CREATE VIEW public.avis_publics AS
     (n.cree_le)::date AS date
    FROM (public.notes n
      JOIN public.artisans a ON ((a.id = n.artisan_id)))
-  WHERE ((a.statut = 'valide'::text) AND (NOT n.masque));
+  WHERE ((a.statut = 'valide'::text) AND (NOT n.masque) AND ( SELECT public.compte_verifie() AS compte_verifie));
 
 
 --
@@ -1428,12 +1454,31 @@ GRANT ALL ON FUNCTION public.ajouter_parrain(p_code text) TO authenticated;
 
 
 --
+-- Name: FUNCTION apercu_annuaire(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.apercu_annuaire() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.apercu_annuaire() TO service_role;
+GRANT ALL ON FUNCTION public.apercu_annuaire() TO anon;
+GRANT ALL ON FUNCTION public.apercu_annuaire() TO authenticated;
+
+
+--
 -- Name: FUNCTION choisir_artisan(p_demande uuid, p_artisan uuid); Type: ACL; Schema: public; Owner: -
 --
 
 REVOKE ALL ON FUNCTION public.choisir_artisan(p_demande uuid, p_artisan uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.choisir_artisan(p_demande uuid, p_artisan uuid) TO service_role;
 GRANT ALL ON FUNCTION public.choisir_artisan(p_demande uuid, p_artisan uuid) TO authenticated;
+
+
+--
+-- Name: FUNCTION compte_verifie(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.compte_verifie() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.compte_verifie() TO service_role;
+GRANT ALL ON FUNCTION public.compte_verifie() TO authenticated;
 
 
 --
@@ -1668,7 +1713,6 @@ GRANT ALL ON TABLE public.notes TO service_role;
 --
 
 GRANT ALL ON TABLE public.artisans_publics TO service_role;
-GRANT SELECT ON TABLE public.artisans_publics TO anon;
 GRANT SELECT ON TABLE public.artisans_publics TO authenticated;
 
 
@@ -1677,7 +1721,6 @@ GRANT SELECT ON TABLE public.artisans_publics TO authenticated;
 --
 
 GRANT ALL ON TABLE public.avis_publics TO service_role;
-GRANT SELECT ON TABLE public.avis_publics TO anon;
 GRANT SELECT ON TABLE public.avis_publics TO authenticated;
 
 

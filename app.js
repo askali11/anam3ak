@@ -18,7 +18,7 @@ const VERIFS = {id: ['Identité', 15], metier: ['Métier', 15], ref: ['Référen
 const CRITERES = ['Qualité', 'Ponctualité', 'Prix respecté', 'Propreté'];
 
 // ---------- État, chargé depuis la base ----------
-let annuaire = [], demandes = [], recues = [], ouvertes = [], classement = [], paliers = [];
+let annuaire = [], apercu = [], demandes = [], recues = [], ouvertes = [], classement = [], paliers = [];
 let profil = null, fiche = null, parrainage = null, admin = false, charge = false, nouveauMdp = false;
 const trouve = id => annuaire.find(a => a.id === id);
 
@@ -30,8 +30,9 @@ const demande = d => ({...d, arr: d.secteur || '', quartier: d.quartier || ''});
 const moyenne = a => a.notes.reduce((s, x) => s + x, 0) / 4;
 
 async function chargePublic() {
-  const [a, c, p] = await Promise.all([API.lire('artisans_publics?select=*'), API.lire('classement_parrains?select=*'), API.lire('paliers?select=*&order=rang.asc')]);
-  annuaire = a.map(artisan); classement = c; paliers = p; charge = true;
+  // Sans compte, la base ne donne que des nombres : aucune fiche ne sort.
+  const [a, c, p] = await Promise.all([API.user ? API.lire('artisans_publics?select=*') : API.rpc('apercu_annuaire'), API.lire('classement_parrains?select=*'), API.lire('paliers?select=*&order=rang.asc')]);
+  annuaire = API.user ? a.map(artisan) : []; apercu = API.user ? [] : a; classement = c; paliers = p; charge = true;
 }
 
 async function chargeCompte() {
@@ -80,20 +81,32 @@ const verifs = a => `<ul class="ver">${Object.entries(VERIFS).map(([k, [nom]]) =
   ? `<li class="ok">✓ ${nom}</li>` : `<li class="no">${nom} non vérifié${k === 'metier' ? '' : k === 'id' ? 'e' : 'es'}</li>`).join('')}</ul>`;
 const vide = (t, p, b = '') => `<div class="empty"><h3>${t}</h3><p>${p}</p>${b}</div>`;
 
+const cartesMetiers = m => { $('cats').innerHTML = Object.entries(METIERS).map(([nom, d]) =>
+    `<button type="button" data-cat="${nom}" aria-pressed="${nom === m}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${nom}</button>`).join(''); };
+const combien = (n, v) => charge ? `${n} artisan${n > 1 ? 's' : ''}${v ? ' à ' + v : ''}` : 'Chargement des artisans';
+function listeVisiteur(m, v) {
+  const l = apercu.filter(x => (!m || x.metier === m) && (!v || x.ville === v)), n = l.reduce((s, x) => s + x.nombre, 0), ex = l.reduce((s, x) => s + x.exemples, 0);
+  $('count').textContent = combien(n, v); $('proche').textContent = ''; cartesMetiers(m);
+  $('list').innerHTML = !charge ? '' : '<div style="grid-column:1/-1">' + vide('Inscrivez-vous pour voir les artisans',
+    'Pour protéger les artisans, leurs fiches et leurs avis sont réservés aux personnes inscrites. C\'est gratuit : créez votre compte, puis confirmez votre adresse e-mail.' + (ex ? ` ${ex === n ? 'Pour le moment, ce sont des fiches' : ex + ' sont des fiches'} d'exemple.` : ''),
+    '<a class="btn" href="#compte">Créer un compte ou se connecter</a>') + '</div>';
+}
+
 function liste() {
+  $('tri').hidden = !API.user;
+  if (!API.user) return listeVisiteur($('f-metier').value, $('f-ville').value);
   const m = $('f-metier').value, v = $('f-ville').value, tri = $('f-tri').value, z = {ville: v, ...zone('f')};
   const pres = a => z.arr ? distance(a, z) : 0;
   const r = annuaire.filter(a => (!m || a.metier === m) && (!v || a.ville === v) && (!$('f-verif').checked || a.verifs.length === 3))
     .sort((a, b) => a.exemple - b.exemple || pres(a) - pres(b) || (tri === 'prix' ? a.prix - b.prix : tri === 'n' ? b.n - a.n : b.score - a.score));
   $('proche').textContent = z.arr ? `Les plus proches de ${z.quartier || z.arr} d'abord` : '';
-  $('count').textContent = charge ? `${r.length} artisan${r.length > 1 ? 's' : ''}${v ? ' à ' + v : ''}` : 'Chargement des artisans';
+  $('count').textContent = combien(r.length, v);
   $('list').innerHTML = r.map(a => `<article class="card">
     <div><h3>${esc(a.nom)}</h3><p>${esc(a.metier)}, ${esc(lieu(a))}</p>${exemple(a)}${ruban(a.trophee)}
     ${z.arr ? `<p><b>${[z.quartier ? 'Dans votre quartier' : 'Dans votre secteur', 'Même secteur', 'Ailleurs à ' + v][pres(a)]}</b></p>` : ''}<p class="note">${a.n ? `${fr(moyenne(a))}/5 sur ${a.n} chantier${a.n > 1 ? 's' : ''}` : 'Pas encore noté'}. Déplacement ${a.prix} DH</p></div>
     ${pastille(a)}${verifs(a)}<button class="btn alt" data-voir="${a.id}">Voir le profil</button></article>`).join('')
     || (charge ? vide('Aucun artisan pour cette recherche', 'Publiez votre demande ou élargissez les filtres.', '<button class="btn" data-reset>Effacer les filtres</button>') : '');
-  $('cats').innerHTML = Object.entries(METIERS).map(([nom, d]) =>
-    `<button type="button" data-cat="${nom}" aria-pressed="${nom === m}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${nom}</button>`).join('');
+  cartesMetiers(m);
 }
 
 const ETAPES = {publiee: 'Publiée', artisan_choisi: 'Artisan choisi', acceptee: 'Acceptée', terminee: 'Terminée', notee: 'Notée'}, ORDRE = Object.keys(ETAPES);
@@ -201,7 +214,7 @@ document.querySelector('.accueil').addEventListener('click', () => scrollTo(0, 0
 async function fais(bouton, action) {
   if (bouton?.disabled) return;
   if (bouton) bouton.disabled = true;
-  try { await action(); } catch (e) { toast(e.message); if (!API.user && profil) { await chargeCompte(); rendu(); } }
+  try { await action(); } catch (e) { toast(e.message); if (!API.user && profil) await recharge().catch(() => {}); }
   finally { if (bouton) bouton.disabled = false; }
 }
 function connecte() {
@@ -237,7 +250,7 @@ document.addEventListener('click', e => {
   }
   else if (d.crit) { notes[d.crit] = +d.n; b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); }
   else if ('copie' in d) navigator.clipboard.writeText(lien()).then(() => toast('Lien copié'), () => toast(lien()));
-  else if ('sortir' in d) fais(b, async () => { await API.deconnexion(); await chargeCompte(); rendu(); toast('Vous êtes déconnecté'); });
+  else if ('sortir' in d) fais(b, async () => { await API.deconnexion(); annuaire = []; await recharge(); toast('Vous êtes déconnecté'); });
   else if ('oubli' in d) fais(b, async () => {
     if (!$('l-email').reportValidity()) return;
     await API.oubli($('l-email').value.trim()); toast('Si ce compte existe, un lien vient d\'être envoyé par e-mail');
@@ -318,6 +331,7 @@ if (invitation) {
   const r = await Promise.allSettled([chargePublic(), chargeCompte()]);
   rendu();
   const ko = r.find(x => x.status === 'rejected');
+  if (ko && !API.user) await recharge().catch(() => {}); // session expirée : on continue comme visiteur
   if (ko) { toast(ko.reason.message); if (!charge) { $('count').textContent = 'Annuaire indisponible'; } }
   else if (type === 'signup') toast('Adresse confirmée. Bienvenue');
 })();
