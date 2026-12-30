@@ -194,6 +194,8 @@ function route() {
   scrollTo(0, 0);
 }
 addEventListener('hashchange', route);
+// Déjà sur l'accueil, l'adresse ne change pas : le logo remonte quand même en haut de la page.
+document.querySelector('.accueil').addEventListener('click', () => scrollTo(0, 0));
 
 // Bloque le bouton pendant l'envoi et affiche l'erreur s'il y en a une.
 async function fais(bouton, action) {

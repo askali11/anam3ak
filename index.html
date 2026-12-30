@@ -23,6 +23,7 @@ a{color:var(--link)}a.btn{display:inline-grid;place-items:center;text-decoration
 :focus-visible{outline:3px solid var(--sun);outline-offset:2px}
 .note{font-size:14px;color:var(--soft)}[hidden]{display:none!important}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.accueil{display:flex;align-items:center;gap:inherit;color:inherit;text-decoration:none}
 </style>
 </head>
 <body>
@@ -36,7 +37,7 @@ nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var
 @media(min-width:760px){body{padding-bottom:0}nav{position:static;display:flex;margin-left:auto;background:none;border:0}nav a{color:#fff;font-size:15px;min-height:44px;padding:6px 14px}nav a[aria-current]{color:#fff;box-shadow:inset 0 -3px var(--sun)}}
 </style>
 <header class="top"><div class="wrap bar">
-  <img src="logo.svg" alt=""><b>Anam3ak</b><span lang="ar" dir="rtl">أنا معاك</span>
+  <a class="accueil" href="#artisans" aria-label="Anam3ak, page d'accueil"><img src="logo.svg" alt=""><b>Anam3ak</b><span lang="ar" dir="rtl">أنا معاك</span></a>
   <nav aria-label="Principal"><a href="#artisans">Chercher</a><a href="#demandes">Mes demandes</a><a href="#trophees">Trophées</a><a href="#compte">Mon compte</a></nav>
 </div></header>
 
@@ -199,6 +200,6 @@ dialog::backdrop{background:#0b0d28b3}
 
 <script src="quartiers.js?v=3"></script>
 <script src="api.js?v=3"></script>
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

@@ -38,3 +38,4 @@ dialog{width:min(680px,100% - 24px);max-height:92dvh;padding:22px;border:0;borde
 #toast{position:fixed;inset:auto 16px 20px;z-index:9;width:fit-content;max-width:calc(100% - 32px);margin:auto;padding:12px 18px;border-radius:12px;background:var(--ink);color:var(--bg);font-weight:500}#toast:empty{display:none}
 @media(max-width:480px){header b{font-size:16px}header{gap:8px;padding-inline:14px}header a,header .lien{font-size:14px}}
 @media(min-width:960px){#app{display:grid;grid-template-columns:230px 1fr;min-height:calc(100dvh - 64px)}nav{flex-direction:column;border:0;border-right:1px solid var(--line);padding:20px 12px}nav button{width:100%;justify-content:space-between}#vue{padding:28px 32px 90px;max-width:1100px}}
+header .accueil{display:flex;align-items:center;gap:12px;margin-right:auto;padding:0;text-decoration:none}
