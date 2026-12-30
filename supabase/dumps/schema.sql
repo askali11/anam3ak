@@ -160,7 +160,8 @@ CREATE FUNCTION public.admin_demandes(p_exemples boolean DEFAULT false) RETURNS 
 begin
   perform public.exiger_admin();
   return (select coalesce(json_agg(x), '[]') from (
-    select d.*, c.nom as client, c.telephone as client_tel, a.nom as artisan, ap.telephone as artisan_tel, c.exemple
+    select d.*, c.nom as client, c.telephone as client_tel, public.numero_ok(c.id) as client_verifie, a.nom as artisan, ap.telephone as artisan_tel, c.exemple,
+      (select count(*)::int from public.reponses r where r.demande_id = d.id) as reponses
     from public.demandes d join public.profils c on c.id = d.client_id
     left join public.artisans a on a.id = d.artisan_id left join public.profils ap on ap.id = a.user_id
     where p_exemples or not c.exemple order by d.cree_le desc limit 1000) x);
@@ -193,11 +194,13 @@ CREATE FUNCTION public.admin_liberer_demande(p_demande uuid) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $$
-declare v_d public.demandes;
+declare v_artisan uuid; v_d public.demandes;
 begin
   perform public.exiger_admin();
-  update public.demandes set etape = 'publiee', artisan_id = null where id = p_demande and etape = 'artisan_choisi' returning * into v_d;
-  if v_d.id is null then raise exception 'Seule une demande sans réponse peut être rouverte'; end if;
+  select artisan_id into v_artisan from public.demandes where id = p_demande and etape = 'acceptee' for update;
+  if v_artisan is null then raise exception 'Seule une demande avec un artisan choisi peut être rouverte'; end if;
+  update public.demandes set etape = 'publiee', artisan_id = null where id = p_demande returning * into v_d;
+  delete from public.reponses where demande_id = p_demande and artisan_id = v_artisan;
   perform public.noter_journal('Demande rouverte', v_d.metier || ', ' || v_d.ville);
 end $$;
 
@@ -273,8 +276,9 @@ begin
     'comptes_7j', (select count(*) from public.profils where not exemple and cree_le > now() - interval '7 days'),
     'demandes', (select count(*) from public.demandes d join public.profils p on p.id = d.client_id where not p.exemple),
     'demandes_7j', (select count(*) from public.demandes d join public.profils p on p.id = d.client_id where not p.exemple and d.cree_le > now() - interval '7 days'),
-    'sans_reponse', (select count(*) from public.demandes d join public.profils p on p.id = d.client_id where not p.exemple and d.etape = 'artisan_choisi'),
-    'sans_artisan', (select count(*) from public.demandes d join public.profils p on p.id = d.client_id where not p.exemple and d.etape = 'publiee'),
+    'sans_reponse', (select count(*) from public.demandes d join public.profils p on p.id = d.client_id where not p.exemple and d.etape = 'publiee'
+      and not exists (select 1 from public.reponses r where r.demande_id = d.id)),
+    'ouvertes', (select count(*) from public.demandes d join public.profils p on p.id = d.client_id where not p.exemple and d.etape = 'publiee'),
     'exemples', (select count(*) from public.artisans where exemple),
     'manques', (select coalesce(json_agg(x), '[]') from (
       select d.metier, d.ville, count(*)::int as nombre from public.demandes d join public.profils p on p.id = d.client_id
@@ -373,6 +377,24 @@ end $$;
 
 
 --
+-- Name: annuler_accord(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.annuler_accord(p_demande uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v_artisan uuid;
+begin
+  select d.artisan_id into v_artisan from public.demandes d join public.artisans a on a.id = d.artisan_id
+    where d.id = p_demande and d.etape = 'acceptee' and auth.uid() in (d.client_id, a.user_id) for update of d;
+  if v_artisan is null then raise exception 'Cette demande ne peut plus être modifiée'; end if;
+  update public.demandes set etape = 'publiee', artisan_id = null where id = p_demande;
+  delete from public.reponses where demande_id = p_demande and artisan_id = v_artisan;
+end $$;
+
+
+--
 -- Name: apercu_annuaire(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -386,22 +408,35 @@ $$;
 
 
 --
--- Name: choisir_artisan(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+-- Name: artisan_concerne(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.choisir_artisan(p_demande uuid, p_artisan uuid) RETURNS void
+CREATE FUNCTION public.artisan_concerne(p_demande uuid) RETURNS uuid
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select a.id from public.demandes d
+  join public.artisans a on a.metier = d.metier and a.ville = d.ville and a.user_id = auth.uid() and a.statut = 'valide'
+  join public.profils c on c.id = d.client_id and not c.bloque
+  where d.id = p_demande and d.etape = 'publiee' and d.client_id <> auth.uid() and public.numero_ok(c.id) and public.compte_verifie();
+$$;
+
+
+--
+-- Name: choisir_reponse(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.choisir_reponse(p_demande uuid, p_artisan uuid) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $$
-declare v_exemple boolean;
 begin
-  select a.exemple into v_exemple from public.artisans a join public.demandes d on d.id = p_demande
-    where a.id = p_artisan and a.statut = 'valide' and a.metier = d.metier and a.user_id <> d.client_id;
-  if v_exemple is null then raise exception 'Cet artisan ne peut pas être choisi pour cette demande'; end if;
-  -- Un artisan d'exemple accepte tout seul, pour pouvoir essayer le parcours.
-  update public.demandes set artisan_id = p_artisan, etape = case when v_exemple then 'acceptee' else 'artisan_choisi' end
-    where id = p_demande and client_id = auth.uid() and etape = 'publiee';
-  if not found then raise exception 'Demande introuvable ou déjà attribuée'; end if;
+  if not public.compte_verifie() then raise exception 'Vérifiez d''abord votre numéro WhatsApp'; end if;
+  update public.demandes d set artisan_id = p_artisan, etape = 'acceptee'
+    where d.id = p_demande and d.client_id = auth.uid() and d.etape = 'publiee'
+      and exists (select 1 from public.reponses r join public.artisans a on a.id = r.artisan_id
+        where r.demande_id = d.id and r.artisan_id = p_artisan and a.statut = 'valide');
+  if not found then raise exception 'Cet artisan n''est plus disponible pour cette demande'; end if;
 end $$;
 
 
@@ -435,6 +470,28 @@ $$;
 
 
 --
+-- Name: demandes_pour_moi(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.demandes_pour_moi() RETURNS json
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select coalesce(json_agg(x order by x.cree_le desc), '[]') from (
+    select d.id, d.metier, d.ville, d.secteur, d.quartier, d.description, d.delai, d.budget_dh, d.cree_le, public.nom_court(c.nom) as client,
+      (select count(*)::int from public.reponses r where r.demande_id = d.id) as reponses, m.prix_dh as mon_prix, m.message as mon_message,
+      case when d.artisan_id = a.id then 'choisi' when d.etape <> 'publiee' then 'perdue' when m.artisan_id is not null then 'repondu' else 'ouverte' end as etat, d.etape
+    from public.artisans a
+    join public.demandes d on d.metier = a.metier and d.ville = a.ville or d.artisan_id = a.id
+      or exists (select 1 from public.reponses r where r.demande_id = d.id and r.artisan_id = a.id)
+    join public.profils c on c.id = d.client_id
+    left join public.reponses m on m.demande_id = d.id and m.artisan_id = a.id
+    where a.user_id = auth.uid() and (d.artisan_id = a.id or m.artisan_id is not null or public.artisan_concerne(d.id) is not null)
+    order by d.cree_le desc limit 100) x;
+$$;
+
+
+--
 -- Name: est_admin(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -443,31 +500,6 @@ CREATE FUNCTION public.est_admin() RETURNS boolean
     SET search_path TO ''
     AS $$
   select exists (select 1 from public.administrateurs where user_id = auth.uid());
-$$;
-
-
---
--- Name: est_artisan_pour(text, text); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.est_artisan_pour(p_metier text, p_ville text) RETURNS boolean
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-  select exists (select 1 from public.artisans
-    where user_id = auth.uid() and statut = 'valide' and metier = p_metier and ville = p_ville);
-$$;
-
-
---
--- Name: est_mon_profil_artisan(uuid); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.est_mon_profil_artisan(p_artisan uuid) RETURNS boolean
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-  select exists (select 1 from public.artisans where id = p_artisan and user_id = auth.uid());
 $$;
 
 
@@ -572,6 +604,7 @@ CREATE FUNCTION public.numero_ok(p_compte uuid) RETURNS boolean
     SET search_path TO ''
     AS $$
   select exists (select 1 from public.profils where id = p_compte and numero_verifie)
+    or exists (select 1 from public.administrateurs where user_id = p_compte)
     or exists (select 1 from auth.users u, public.reglages r where u.id = p_compte and r.whatsapp and u.phone_confirmed_at >= r.whatsapp_depuis);
 $$;
 
@@ -588,7 +621,12 @@ begin
   if exists (select 1 from public.profils where id = auth.uid() and bloque) then
     raise exception 'Votre compte est bloqué. Contactez Anam3ak';
   end if;
-  if auth.uid() is not null and not public.compte_verifie() then
+  if tg_table_name = 'demandes' then
+    if tg_op = 'INSERT' and auth.uid() is not null
+      and (select count(*) from public.demandes where client_id = auth.uid() and etape = 'publiee') >= 10 then
+      raise exception 'Vous avez déjà 10 demandes ouvertes. Supprimez-en une avant d''en publier une autre';
+    end if;
+  elsif auth.uid() is not null and not public.compte_verifie() then
     raise exception 'Vérifiez d''abord votre numéro WhatsApp';
   end if;
   return new;
@@ -596,19 +634,35 @@ end $$;
 
 
 --
--- Name: repondre_demande(uuid, boolean); Type: FUNCTION; Schema: public; Owner: -
+-- Name: repondre(uuid, integer, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.repondre_demande(p_demande uuid, p_accepte boolean) RETURNS void
+CREATE FUNCTION public.repondre(p_demande uuid, p_prix integer, p_message text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v_artisan uuid;
+begin
+  perform 1 from public.demandes where id = p_demande for share;
+  v_artisan := public.artisan_concerne(p_demande);
+  if v_artisan is null then raise exception 'Cette demande n''est plus ouverte'; end if;
+  insert into public.reponses (demande_id, artisan_id, prix_dh, message) values (p_demande, v_artisan, p_prix, trim(p_message))
+    on conflict (demande_id, artisan_id) do update set prix_dh = excluded.prix_dh, message = excluded.message;
+end $$;
+
+
+--
+-- Name: retirer_reponse(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.retirer_reponse(p_demande uuid) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $$
 begin
-  update public.demandes set
-    etape = case when p_accepte then 'acceptee' else 'publiee' end,
-    artisan_id = case when p_accepte then artisan_id end
-  where id = p_demande and etape = 'artisan_choisi' and public.est_mon_profil_artisan(artisan_id);
-  if not found then raise exception 'Demande introuvable ou déjà traitée'; end if;
+  delete from public.reponses r using public.artisans a, public.demandes d
+    where r.demande_id = p_demande and a.id = r.artisan_id and a.user_id = auth.uid() and d.id = r.demande_id and d.etape = 'publiee';
+  if not found then raise exception 'Cette réponse ne peut plus être retirée'; end if;
 end $$;
 
 
@@ -646,7 +700,7 @@ CREATE FUNCTION public.terminer_demande(p_demande uuid) RETURNS void
 begin
   update public.demandes set etape = 'terminee', terminee_le = now()
     where id = p_demande and client_id = auth.uid() and etape = 'acceptee' and artisan_id is not null;
-  if not found then raise exception 'L''artisan doit d''abord accepter la demande'; end if;
+  if not found then raise exception 'Choisissez d''abord un artisan'; end if;
 end $$;
 
 
@@ -898,9 +952,11 @@ CREATE TABLE public.demandes (
     etape text DEFAULT 'publiee'::text NOT NULL,
     cree_le timestamp with time zone DEFAULT now() NOT NULL,
     terminee_le timestamp with time zone,
+    budget_dh integer,
+    CONSTRAINT demandes_budget_dh_check CHECK (((budget_dh >= 1) AND (budget_dh <= 10000000))),
     CONSTRAINT demandes_delai_check CHECK ((char_length(delai) <= 40)),
     CONSTRAINT demandes_description_check CHECK (((char_length(description) >= 3) AND (char_length(description) <= 500))),
-    CONSTRAINT demandes_etape_check CHECK ((etape = ANY (ARRAY['publiee'::text, 'artisan_choisi'::text, 'acceptee'::text, 'terminee'::text, 'notee'::text]))),
+    CONSTRAINT demandes_etape_check CHECK ((etape = ANY (ARRAY['publiee'::text, 'acceptee'::text, 'terminee'::text, 'notee'::text]))),
     CONSTRAINT demandes_metier_check CHECK ((metier = ANY (ARRAY['Plombier'::text, 'Électricien'::text, 'Peintre'::text, 'Menuisier'::text, 'Maçon'::text, 'Carreleur'::text, 'Climatisation'::text, 'Serrurier'::text]))),
     CONSTRAINT demandes_ville_check CHECK ((ville = ANY (ARRAY['Agadir'::text, 'Casablanca'::text, 'Fès'::text, 'Marrakech'::text, 'Meknès'::text, 'Oujda'::text, 'Rabat'::text, 'Tanger'::text, 'Témara'::text])))
 );
@@ -997,6 +1053,21 @@ CREATE TABLE public.reglages (
     whatsapp boolean DEFAULT false NOT NULL,
     whatsapp_depuis timestamp with time zone,
     CONSTRAINT reglages_seul_check CHECK (seul)
+);
+
+
+--
+-- Name: reponses; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.reponses (
+    demande_id uuid NOT NULL,
+    artisan_id uuid NOT NULL,
+    prix_dh integer,
+    message text NOT NULL,
+    cree_le timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT reponses_message_check CHECK (((char_length(message) >= 3) AND (char_length(message) <= 500))),
+    CONSTRAINT reponses_prix_dh_check CHECK (((prix_dh >= 1) AND (prix_dh <= 10000000)))
 );
 
 
@@ -1121,6 +1192,14 @@ ALTER TABLE ONLY public.reglages
 
 
 --
+-- Name: reponses reponses_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reponses
+    ADD CONSTRAINT reponses_pkey PRIMARY KEY (demande_id, artisan_id);
+
+
+--
 -- Name: artisans_recherche; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1160,6 +1239,13 @@ CREATE INDEX notes_artisan ON public.notes USING btree (artisan_id);
 --
 
 CREATE INDEX parrainages_parrain ON public.parrainages USING btree (parrain_id) WHERE (valide_le IS NOT NULL);
+
+
+--
+-- Name: reponses_artisan; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX reponses_artisan ON public.reponses USING btree (artisan_id);
 
 
 --
@@ -1325,6 +1411,22 @@ ALTER TABLE ONLY public.profils
 
 
 --
+-- Name: reponses reponses_artisan_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reponses
+    ADD CONSTRAINT reponses_artisan_id_fkey FOREIGN KEY (artisan_id) REFERENCES public.artisans(id) ON DELETE CASCADE;
+
+
+--
+-- Name: reponses reponses_demande_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reponses
+    ADD CONSTRAINT reponses_demande_id_fkey FOREIGN KEY (demande_id) REFERENCES public.demandes(id) ON DELETE CASCADE;
+
+
+--
 -- Name: administrateurs; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -1369,13 +1471,6 @@ ALTER TABLE public.demandes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.journal ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: demandes lire les demandes qui me concernent; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY "lire les demandes qui me concernent" ON public.demandes FOR SELECT TO authenticated USING (((client_id = ( SELECT auth.uid() AS uid)) OR ( SELECT public.est_admin() AS est_admin) OR public.est_mon_profil_artisan(artisan_id) OR ((etape = 'publiee'::text) AND public.est_artisan_pour(metier, ville))));
-
-
---
 -- Name: paliers lire les paliers; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -1387,6 +1482,22 @@ CREATE POLICY "lire les paliers" ON public.paliers FOR SELECT TO anon, authentic
 --
 
 CREATE POLICY "lire les réglages" ON public.reglages FOR SELECT TO anon, authenticated USING (true);
+
+
+--
+-- Name: reponses lire les réponses à mes demandes; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "lire les réponses à mes demandes" ON public.reponses FOR SELECT TO authenticated USING ((EXISTS ( SELECT 1
+   FROM public.demandes d
+  WHERE ((d.id = reponses.demande_id) AND (d.client_id = ( SELECT auth.uid() AS uid))))));
+
+
+--
+-- Name: demandes lire mes demandes; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "lire mes demandes" ON public.demandes FOR SELECT TO authenticated USING ((client_id = ( SELECT auth.uid() AS uid)));
 
 
 --
@@ -1459,6 +1570,12 @@ CREATE POLICY "publier une demande" ON public.demandes FOR INSERT TO authenticat
 --
 
 ALTER TABLE public.reglages ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: reponses; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.reponses ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: demandes supprimer une demande non attribuée; Type: POLICY; Schema: public; Owner: -
@@ -1639,6 +1756,15 @@ GRANT ALL ON FUNCTION public.ajouter_parrain(p_code text) TO authenticated;
 
 
 --
+-- Name: FUNCTION annuler_accord(p_demande uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.annuler_accord(p_demande uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.annuler_accord(p_demande uuid) TO service_role;
+GRANT ALL ON FUNCTION public.annuler_accord(p_demande uuid) TO authenticated;
+
+
+--
 -- Name: FUNCTION apercu_annuaire(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -1649,12 +1775,20 @@ GRANT ALL ON FUNCTION public.apercu_annuaire() TO authenticated;
 
 
 --
--- Name: FUNCTION choisir_artisan(p_demande uuid, p_artisan uuid); Type: ACL; Schema: public; Owner: -
+-- Name: FUNCTION artisan_concerne(p_demande uuid); Type: ACL; Schema: public; Owner: -
 --
 
-REVOKE ALL ON FUNCTION public.choisir_artisan(p_demande uuid, p_artisan uuid) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.choisir_artisan(p_demande uuid, p_artisan uuid) TO service_role;
-GRANT ALL ON FUNCTION public.choisir_artisan(p_demande uuid, p_artisan uuid) TO authenticated;
+REVOKE ALL ON FUNCTION public.artisan_concerne(p_demande uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.artisan_concerne(p_demande uuid) TO service_role;
+
+
+--
+-- Name: FUNCTION choisir_reponse(p_demande uuid, p_artisan uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.choisir_reponse(p_demande uuid, p_artisan uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.choisir_reponse(p_demande uuid, p_artisan uuid) TO service_role;
+GRANT ALL ON FUNCTION public.choisir_reponse(p_demande uuid, p_artisan uuid) TO authenticated;
 
 
 --
@@ -1676,30 +1810,21 @@ GRANT ALL ON FUNCTION public.contact_demande(p_demande uuid) TO authenticated;
 
 
 --
+-- Name: FUNCTION demandes_pour_moi(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.demandes_pour_moi() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.demandes_pour_moi() TO service_role;
+GRANT ALL ON FUNCTION public.demandes_pour_moi() TO authenticated;
+
+
+--
 -- Name: FUNCTION est_admin(); Type: ACL; Schema: public; Owner: -
 --
 
 REVOKE ALL ON FUNCTION public.est_admin() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.est_admin() TO service_role;
 GRANT ALL ON FUNCTION public.est_admin() TO authenticated;
-
-
---
--- Name: FUNCTION est_artisan_pour(p_metier text, p_ville text); Type: ACL; Schema: public; Owner: -
---
-
-REVOKE ALL ON FUNCTION public.est_artisan_pour(p_metier text, p_ville text) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.est_artisan_pour(p_metier text, p_ville text) TO service_role;
-GRANT ALL ON FUNCTION public.est_artisan_pour(p_metier text, p_ville text) TO authenticated;
-
-
---
--- Name: FUNCTION est_mon_profil_artisan(p_artisan uuid); Type: ACL; Schema: public; Owner: -
---
-
-REVOKE ALL ON FUNCTION public.est_mon_profil_artisan(p_artisan uuid) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.est_mon_profil_artisan(p_artisan uuid) TO service_role;
-GRANT ALL ON FUNCTION public.est_mon_profil_artisan(p_artisan uuid) TO authenticated;
 
 
 --
@@ -1771,12 +1896,21 @@ GRANT ALL ON FUNCTION public.refuser_compte_bloque() TO service_role;
 
 
 --
--- Name: FUNCTION repondre_demande(p_demande uuid, p_accepte boolean); Type: ACL; Schema: public; Owner: -
+-- Name: FUNCTION repondre(p_demande uuid, p_prix integer, p_message text); Type: ACL; Schema: public; Owner: -
 --
 
-REVOKE ALL ON FUNCTION public.repondre_demande(p_demande uuid, p_accepte boolean) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.repondre_demande(p_demande uuid, p_accepte boolean) TO service_role;
-GRANT ALL ON FUNCTION public.repondre_demande(p_demande uuid, p_accepte boolean) TO authenticated;
+REVOKE ALL ON FUNCTION public.repondre(p_demande uuid, p_prix integer, p_message text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.repondre(p_demande uuid, p_prix integer, p_message text) TO service_role;
+GRANT ALL ON FUNCTION public.repondre(p_demande uuid, p_prix integer, p_message text) TO authenticated;
+
+
+--
+-- Name: FUNCTION retirer_reponse(p_demande uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.retirer_reponse(p_demande uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.retirer_reponse(p_demande uuid) TO service_role;
+GRANT ALL ON FUNCTION public.retirer_reponse(p_demande uuid) TO authenticated;
 
 
 --
@@ -2001,6 +2135,13 @@ GRANT INSERT(delai) ON TABLE public.demandes TO authenticated;
 
 
 --
+-- Name: COLUMN demandes.budget_dh; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT INSERT(budget_dh) ON TABLE public.demandes TO authenticated;
+
+
+--
 -- Name: TABLE journal; Type: ACL; Schema: public; Owner: -
 --
 
@@ -2073,6 +2214,14 @@ GRANT UPDATE(classement_visible) ON TABLE public.profils TO authenticated;
 GRANT ALL ON TABLE public.reglages TO service_role;
 GRANT SELECT ON TABLE public.reglages TO anon;
 GRANT SELECT ON TABLE public.reglages TO authenticated;
+
+
+--
+-- Name: TABLE reponses; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.reponses TO service_role;
+GRANT SELECT ON TABLE public.reponses TO authenticated;
 
 
 --

@@ -16,8 +16,8 @@ begin
   select x.id into a from public.artisans_publics x where x.nom = case p_artisan when 50 then 'Artisan X' else 'Artisan E' end;
   perform pg_temp.moi(n);
   insert into public.demandes (metier, ville, description) values ('Plombier', 'Casablanca', 'Fuite') returning id into d;
-  perform public.choisir_artisan(d, a);
-  if p_artisan = 50 then perform pg_temp.moi(50); perform public.repondre_demande(d, true); perform pg_temp.moi(n); end if;
+  perform pg_temp.moi(p_artisan); perform public.repondre(d, 100, 'Bonjour'); perform pg_temp.moi(n);
+  perform public.choisir_reponse(d, a);
   perform public.terminer_demande(d);
   perform public.noter_artisan(d, 5, 5, 5, 5);
 end $$;
@@ -90,15 +90,6 @@ select pg_temp.egal(ajouter_parrain((select c from t_code where id = pg_temp.u(5
 select pg_temp.chantier(53, 50);
 select pg_temp.moi(50);
 select pg_temp.egal((select valides from mon_parrainage()), 0, 'l''artisan ne valide pas son propre filleul');
-
--- Refus d'un artisan : la demande redevient publiée.
-select pg_temp.moi(40);
-insert into demandes (metier, ville, description) values ('Plombier', 'Casablanca', 'Autre');
-select choisir_artisan((select id from demandes where client_id = auth.uid()), (select id from artisans_publics where nom = 'Artisan X'));
-select pg_temp.moi(50);
-select repondre_demande((select id from demandes where etape = 'artisan_choisi'), false);
-select pg_temp.moi(40);
-select pg_temp.egal((select etape from demandes), 'publiee', 'refus');
 
 select set_config('request.jwt.claim.sub', '', false);
 set role anon;

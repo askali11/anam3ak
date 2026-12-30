@@ -10,7 +10,7 @@ insert into profils (id, nom, telephone) values (auth.uid(), 'Client Un', '06999
 select pg_temp.egal((select telephone from profils), '+212600000011', 'le numéro du compte remplace le numéro saisi');
 select pg_temp.egal(compte_verifie(), false, 'pas encore vérifié');
 select pg_temp.egal(verifier_numero('123456'), 'expire', 'aucun code créé');
-select pg_temp.refuse($$insert into demandes (metier, ville, description) values ('Plombier', 'Rabat', 'Fuite')$$);
+select pg_temp.refuse($$insert into artisans (nom, metier, ville) values ('Pas Vérifié', 'Plombier', 'Rabat')$$);
 select pg_temp.refuse('select admin_code_numero(auth.uid())'); select pg_temp.refuse('select * from codes_numero'); select pg_temp.refuse('select numero_ok(auth.uid())');
 select pg_temp.refuse('update profils set numero_verifie = true'); select pg_temp.refuse('select admin_whatsapp(true)');
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c2';

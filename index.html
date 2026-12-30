@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Anam3ak</title>
-<meta name="claude:search" content="Anam3ak, application web pour chercher et qualifier des artisans au Maroc : recherche par métier, ville et quartier dans six grandes villes, score de confiance, demandes de travaux et notes après chantier. Bleu Majorelle et jaune, mascotte bricoleur avec une cape. Annuaire d'artisans, marketplace de services, parrainage avec trophées.">
+<meta name="claude:search" content="Anam3ak, application web pour trouver un artisan au Maroc : le client publie son besoin, les artisans de sa ville répondent avec leur prix, il compare et choisit. Inscription par numéro WhatsApp, score de confiance, notes après chantier, parrainage avec trophées. Bleu Majorelle et jaune, mascotte bricoleur avec une cape.">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@400;500;700&display=swap">
 <style>
@@ -31,25 +31,30 @@ a{color:var(--link)}a.btn{display:inline-grid;place-items:center;text-decoration
 .top{background:var(--blue);color:#fff}
 .bar{display:flex;align-items:center;gap:10px;padding-block:12px}
 .bar img{width:46px;height:46px}.bar b{font-size:23px;line-height:1}.bar span{font-size:15px;opacity:.9}
-nav{position:fixed;inset:auto 0 0;z-index:5;display:grid;grid-template-columns:repeat(4,1fr);background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0)}
+nav{position:fixed;inset:auto 0 0;z-index:5;display:grid;grid-template-columns:repeat(5,1fr);background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0)}
 nav a{display:grid;place-items:center;min-height:60px;padding:6px 4px;text-align:center;font-size:13px;line-height:1.2;color:var(--soft);text-decoration:none;font-weight:500}
+nav a{position:relative}nav i{position:absolute;top:5px;right:calc(50% - 38px);min-width:20px;padding:0 5px;border-radius:10px;background:var(--sun);color:#17193a;font:700 12px/20px "Readex Pro",sans-serif;text-align:center}
 nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var(--link)}
-@media(min-width:760px){body{padding-bottom:0}nav{position:static;display:flex;margin-left:auto;background:none;border:0}nav a{color:#fff;font-size:15px;min-height:44px;padding:6px 14px}nav a[aria-current]{color:#fff;box-shadow:inset 0 -3px var(--sun)}}
+@media(min-width:760px){body{padding-bottom:0}nav{position:static;display:flex;margin-left:auto;background:none;border:0}nav a{color:#fff;font-size:15px;min-height:44px;padding:6px 14px}nav a[aria-current]{color:#fff;box-shadow:inset 0 -3px var(--sun)}nav a{display:flex;align-items:center;gap:6px}nav i{position:static}}
 </style>
 <header class="top"><div class="wrap bar">
-  <a class="accueil" href="#artisans" aria-label="Anam3ak, page d'accueil"><img src="logo.svg" alt=""><b>Anam3ak</b><span lang="ar" dir="rtl">أنا معاك</span></a>
-  <nav aria-label="Principal"><a href="#artisans">Chercher</a><a href="#demandes">Mes demandes</a><a href="#trophees">Trophées</a><a href="#compte">Mon compte</a></nav>
+  <a class="accueil" href="#accueil" aria-label="Anam3ak, page d'accueil"><img src="logo.svg" alt=""><b>Anam3ak</b><span lang="ar" dir="rtl">أنا معاك</span></a>
+  <nav aria-label="Principal"><a href="#accueil">Accueil</a><a href="#demandes">Mes demandes<i id="b-demandes" hidden></i></a><a href="#chantiers">Chantiers<i id="b-chantiers" hidden></i></a><a href="#trophees">Trophées</a><a href="#compte">Mon compte</a></nav>
 </div></header>
 
 <main>
-<section id="v-artisans">
+<section id="v-accueil">
 <style>
 .hero{background:var(--blue);color:#fff;overflow:hidden}
 .hero .wrap{display:grid;gap:6px 32px;padding-block:12px 28px}
 .hero h1{font-size:clamp(33px,5.6vw,56px)}.hero p{margin-top:12px;max-width:44ch}
-.hero img{width:min(300px,72vw);justify-self:center}
+.hero img{display:none}
 .find{display:grid;gap:12px;background:var(--bg);color:var(--ink);padding:16px;border-radius:16px}
-@media(min-width:760px){.hero .wrap{grid-template-columns:1.25fr 1fr;align-items:center;padding-block:28px 44px}.hero img{width:100%;max-width:400px;grid-row:1/3;grid-column:2}.hero .find{align-self:start;margin-top:14px;grid-template-columns:1fr 1fr}.find .btn,.find .full{grid-column:1/-1}}
+@media(min-width:760px){.hero .wrap{grid-template-columns:1.25fr 1fr;align-items:center;padding-block:28px 44px}.hero img{display:block;width:100%;max-width:400px;justify-self:center;grid-row:1/3;grid-column:2}.hero .find{align-self:start;margin-top:14px;grid-template-columns:1fr 1fr}.find .btn,.find .full{grid-column:1/-1}}
+.how{padding-block:28px}.how ol{list-style:none;counter-reset:e;display:grid;gap:18px;margin:18px 0 0;padding:0}.how li{counter-increment:e;display:grid;grid-template-columns:44px 1fr;gap:0 14px}.how li::before{content:counter(e);grid-row:1/3;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--sun);color:#17193a;font-weight:700;font-size:20px}.how li b{font-size:18px}.how li span{color:var(--soft)}
+@media(min-width:760px){.how ol{grid-template-columns:repeat(3,1fr)}}
+.pro{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px 32px;padding:24px 20px;border-radius:16px;background:var(--panel)}.pro p{margin-top:8px;max-width:52ch}.fin{padding-block:20px 44px}
+.filtre{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:12px}
 .cats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding-block:24px 8px}
 .cats button{display:grid;justify-items:center;align-content:start;gap:6px;min-height:84px;padding:12px 2px;border:0;border-radius:12px;background:var(--panel);font-size:13px;font-weight:500;cursor:pointer}
 .cats svg{width:30px;height:30px;fill:none;stroke:var(--link);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -65,26 +70,44 @@ nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var
 .card .btn{grid-column:1/-1}.tag{display:inline-flex;align-items:center;gap:5px;margin:4px 6px 0 0;padding:2px 10px;border-radius:20px;background:var(--panel);font-size:13px;font-weight:500}.tag.ex{background:none;border:1.5px dashed var(--soft);color:var(--soft)}.empty{padding:26px 20px;background:var(--panel);border-radius:16px;display:grid;gap:12px;justify-items:start}
 </style>
 <div class="hero"><div class="wrap">
-  <div><h1>Un artisan sérieux, près de chez vous</h1><p>Identité contrôlée, savoir-faire vérifié et notes données seulement après un vrai chantier.</p></div>
+  <div><h1>De quel artisan avez-vous besoin ?</h1><p>Décrivez votre problème. Les artisans vérifiés de votre ville vous répondent avec leur prix, et vous choisissez.</p></div>
   <img src="logo.svg" alt="Mascotte Anam3ak : un bricoleur avec une cape qui brandit une clé">
-  <form class="find" id="find">
-    <label>Métier<select id="f-metier"></select></label>
-    <label>Ville<select id="f-ville"></select></label>
-    <label class="full" hidden>Quartier<select id="f-quartier"></select></label>
-    <button class="btn">Voir les artisans</button>
+  <form class="find" id="ask">
+    <label>Artisan recherché<select id="a-metier" required></select></label>
+    <label>Ville<select id="a-ville" required></select></label>
+    <label class="full" hidden>Quartier<select id="a-quartier"></select></label>
+    <label class="full">Votre besoin<textarea id="a-texte" rows="3" required minlength="3" maxlength="500" placeholder="Fuite sous l'évier de la cuisine depuis hier"></textarea></label>
+    <label>Quand ?<select id="a-quand"><option>Urgent, aujourd'hui</option><option>Cette semaine</option><option>Ce mois-ci</option><option>Je ne suis pas pressé</option></select></label>
+    <label>Budget en DH, si vous en avez un<input id="a-budget" type="number" inputmode="numeric" min="1" max="10000000" placeholder="Facultatif"></label>
+    <button class="btn">Publier ma demande</button>
+    <p class="note full">Gratuit. Votre téléphone reste caché jusqu'à ce que vous choisissiez un artisan.</p>
   </form>
 </div></div>
 <div class="wrap">
   <div class="cats" id="cats" role="group" aria-label="Métiers"></div>
+  <div class="how"><h2>Comment ça marche</h2>
+    <ol><li><b>Vous publiez votre besoin</b><span>Le métier, la ville et quelques mots suffisent.</span></li>
+    <li><b>Les artisans vous répondent</b><span>Chacun donne son prix. Vous comparez aussi son score et ses avis.</span></li>
+    <li><b>Vous choisissez</b><span>Vos téléphones s'échangent à ce moment-là. Après les travaux, vous notez l'artisan.</span></li></ol></div>
+  <div class="pro"><div><h2>Vous êtes artisan ?</h2><p>Recevez les demandes de votre ville et proposez votre prix. Il suffit d'un numéro WhatsApp, sans e-mail.</p></div><a class="btn" href="#chantiers">Trouver des chantiers</a></div>
+  <p class="note fin"><a href="#artisans">Voir les artisans inscrits</a>, ou <a href="#confiance">comprendre le score de confiance</a>.</p>
+</div>
+</section>
+
+<section id="v-artisans" hidden><div class="wrap">
   <div class="tools" id="res"><h2 id="count" aria-live="polite"></h2>
     <div id="tri" class="row"><label class="check"><input type="checkbox" id="f-verif">Entièrement vérifiés</label>
     <select id="f-tri" aria-label="Trier"><option value="score">Meilleur score</option><option value="n">Plus de chantiers notés</option><option value="prix">Déplacement le moins cher</option></select></div>
   </div>
+  <form class="filtre" id="find">
+    <label>Métier<select id="f-metier"></select></label>
+    <label>Ville<select id="f-ville"></select></label>
+    <label hidden>Quartier<select id="f-quartier"></select></label>
+  </form>
   <p id="proche"></p>
   <p class="note">Les fiches marquées « Exemple » sont inventées pour la démonstration. <a href="#confiance">Comment le score est calculé</a></p>
   <div class="list" id="list"></div>
-</div>
-</section>
+</div></section>
 
 <section id="v-demandes" hidden>
 <style>
@@ -92,23 +115,16 @@ nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var
 .form{display:grid;gap:14px;padding:18px;background:var(--panel);border-radius:16px}
 @media(min-width:600px){.form{grid-template-columns:1fr 1fr}.form .full{grid-column:1/-1}}
 .req{display:grid;gap:10px;padding:16px;border:1.5px solid var(--line);border-radius:16px}
-.steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;font-size:13px;line-height:1.25}.steps span{border-top:5px solid var(--line);padding-top:6px;color:var(--soft)}.steps .on{border-color:var(--link);color:var(--ink);font-weight:500}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;font-size:13px;line-height:1.25}.steps span{border-top:5px solid var(--line);padding-top:6px;color:var(--soft)}.steps .on{border-color:var(--link);color:var(--ink);font-weight:500}
+.rep{display:grid;grid-template-columns:1fr auto;gap:10px 12px;padding:14px;border-radius:12px;background:var(--panel)}.rep>p,.rep>.row{grid-column:1/-1}.rep .score.low{background:var(--bg)}.prix{font-weight:700;font-size:19px;color:var(--link)}
 .row{display:flex;flex-wrap:wrap;gap:10px}.pile{display:grid;gap:14px}
 </style>
 <div class="wrap page">
   <h2>Mes demandes</h2>
   <div id="reqs" class="pile"></div>
-  <div id="recues" class="pile"></div>
-  <form class="form" id="ask">
-    <h3 class="full">Publier une demande</h3>
-    <label>Métier<select id="a-metier" required></select></label>
-    <label>Ville<select id="a-ville" required></select></label>
-    <label class="full" hidden>Quartier<select id="a-quartier"></select></label>
-    <label class="full">Le problème<textarea id="a-texte" rows="3" required minlength="3" maxlength="500" placeholder="Fuite sous l'évier de la cuisine depuis hier"></textarea></label>
-    <label class="full">Quand ?<select id="a-quand"><option>Urgent, aujourd'hui</option><option>Cette semaine</option><option>Ce mois-ci</option><option>Je ne suis pas pressé</option></select></label>
-    <button class="btn full">Publier la demande</button>
-  </form>
 </div></section>
+
+<section id="v-chantiers" hidden><div class="wrap page"><h2>Chantiers</h2><div id="chantiers" class="pile"></div></div></section>
 
 <section id="v-trophees" hidden>
 <style>
@@ -174,7 +190,7 @@ nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var
     <div id="fiche"></div>
     <form class="form" id="join">
       <h3 class="full">Vous êtes artisan ? Créez votre fiche</h3>
-      <p class="full">Elle sera mise en ligne après vérification de votre identité, de votre métier et de vos références. Seules les personnes inscrites peuvent la voir.</p>
+      <p class="full">Elle sera mise en ligne après vérification de votre identité, de votre métier et de vos références. Vous recevrez ensuite les demandes de votre ville.</p>
       <label>Nom affiché<input id="j-nom" required minlength="2" maxlength="40"></label>
       <label>Métier<select id="j-metier" required></select></label>
       <label>Ville<select id="j-ville" required></select></label>
@@ -214,7 +230,7 @@ dialog::backdrop{background:#0b0d28b3}
 <div id="toast" role="status" hidden></div>
 
 <script src="quartiers.js?v=3"></script>
-<script src="api.js?v=5"></script>
-<script src="app.js?v=8"></script>
+<script src="api.js?v=6"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>

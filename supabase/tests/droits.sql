@@ -40,25 +40,20 @@ select pg_temp.refuse($$update demandes set etape = 'terminee'$$);
 select pg_temp.refuse($$insert into demandes (metier, ville, description, etape) values ('Plombier', 'Casablanca', 'x test', 'terminee')$$);
 
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
-select pg_temp.egal((select count(*) from demandes), 1::bigint, 'l''artisan voit la demande ouverte');
-select pg_temp.egal((select count(*) from contact_demande((select id from demandes))), 0::bigint, 'téléphone caché avant le choix');
+create temp table d1 as select (demandes_pour_moi()->0->>'id')::uuid as id;
+select pg_temp.egal((select count(*) from contact_demande((select id from d1))), 0::bigint, 'téléphone caché avant le choix');
 insert into demandes (metier, ville, description) values ('Plombier', 'Casablanca', 'Fausse demande');
-select pg_temp.refuse($$select choisir_artisan((select id from demandes where client_id = auth.uid()), (select id from artisans))$$);
+select pg_temp.refuse($$select repondre((select id from demandes where client_id = auth.uid()), 100, 'Moi-même')$$);
+select repondre((select id from d1), 100, 'Bonjour');
 delete from demandes where client_id = auth.uid();
 
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
-select choisir_artisan((select id from demandes), (select id from artisans_publics));
+select choisir_reponse((select id from demandes), (select id from artisans_publics));
 select pg_temp.egal((select telephone from contact_demande((select id from demandes))), '+212600000001', 'le client voit le téléphone');
 
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
-select pg_temp.egal((select telephone from contact_demande((select id from demandes))), '+212600000002', 'l''artisan choisi voit le téléphone');
-select pg_temp.refuse($$select terminer_demande((select id from demandes))$$);
-
-set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
-select pg_temp.refuse($$select terminer_demande((select id from demandes))$$);
-select pg_temp.refuse($$select repondre_demande((select id from demandes), true)$$);
-set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
-select repondre_demande((select id from demandes), true);
+select pg_temp.egal((select telephone from contact_demande((select id from d1))), '+212600000002', 'l''artisan choisi voit le téléphone');
+select pg_temp.refuse($$select terminer_demande((select id from d1))$$);
 
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c2';
 select pg_temp.egal((select count(*) from demandes), 0::bigint, 'un autre client ne voit rien');

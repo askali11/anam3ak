@@ -6,7 +6,7 @@ const $ = id => document.getElementById(id);
 const METIERS = ['Plombier', 'Électricien', 'Peintre', 'Menuisier', 'Maçon', 'Carreleur', 'Climatisation', 'Serrurier'];
 const VILLES = ['Agadir', 'Casablanca', 'Fès', 'Marrakech', 'Meknès', 'Oujda', 'Rabat', 'Tanger', 'Témara'];
 const STATUTS = {en_attente: ['À vérifier', 'att'], valide: ['En ligne', 'ok'], refuse: ['Hors ligne', 'ko']};
-const ETAPES = {publiee: 'Cherche un artisan', artisan_choisi: 'Attend la réponse', acceptee: 'En cours', terminee: 'À noter', notee: 'Notée'};
+const ETAPES = {publiee: 'Ouverte', acceptee: 'Artisan choisi', terminee: 'À noter', notee: 'Notée'};
 let whatsapp = false, R = {}, artisans = [], demandes = [], avis = [], comptes = [], equipe = {admins: [], journal: []}, paliers = [];
 let onglet = 'accueil', exemples = false;
 const F = {artisans: {q: '', statut: '', ville: '', metier: ''}, demandes: {q: '', etape: ''}, avis: {q: '', vu: ''}, comptes: {q: '', type: ''}};
@@ -88,12 +88,12 @@ function interrupteur() {
 
 function vAccueil() {
   const c = (n, t, o, f, feu) => o ? el('button', {type: 'button', className: feu && n ? 'feu' : '', onclick: () => aller(o, f)}, el('b', {textContent: n}), t) : el('div', {}, el('b', {textContent: n}), t);
-  const vieilles = demandes.filter(d => !d.exemple && d.etape === 'artisan_choisi' && jours(d.cree_le) >= 2).length;
+  const vieilles = demandes.filter(d => !d.exemple && d.etape === 'publiee' && !d.reponses && jours(d.cree_le) >= 2).length;
   return [el('h1', {textContent: 'Tableau de bord'}),
-    el('div', {className: 'chiffres'}, c(attente().length, 'numéros à vérifier', 'comptes', {type: 'verifier'}, true), c(R.a_verifier, 'artisans à vérifier', 'artisans', {statut: 'en_attente'}, true), c(R.sans_reponse, 'demandes sans réponse', 'demandes', {etape: 'artisan_choisi'}, true),
-      c(R.sans_artisan, 'clients qui cherchent', 'demandes', {etape: 'publiee'}), c(R.en_ligne, 'vrais artisans en ligne', 'artisans', {statut: 'valide'}),
+    el('div', {className: 'chiffres'}, c(attente().length, 'numéros à vérifier', 'comptes', {type: 'verifier'}, true), c(R.a_verifier, 'artisans à vérifier', 'artisans', {statut: 'en_attente'}, true), c(R.sans_reponse, 'demandes sans réponse', 'demandes', {etape: 'sans'}, true),
+      c(R.ouvertes, 'demandes ouvertes', 'demandes', {etape: 'publiee'}), c(R.en_ligne, 'vrais artisans en ligne', 'artisans', {statut: 'valide'}),
       c(R.comptes, `comptes, dont ${R.comptes_7j} cette semaine`, 'comptes'), c(R.demandes, `demandes, dont ${R.demandes_7j} cette semaine`, 'demandes', {etape: ''})),
-    vieilles > 0 && p(`${vieilles} demande${vieilles > 1 ? 's' : ''} sans réponse depuis plus de 2 jours. Appelez l'artisan, ou rouvrez la demande aux autres.`, 'vide'),
+    vieilles > 0 && p(`${vieilles} demande${vieilles > 1 ? 's' : ''} sans réponse depuis plus de 2 jours. Prévenez les artisans depuis l'onglet Demandes.`, 'vide'),
     el('section', {className: 'bloc'}, el('h2', {textContent: 'Artisans à recruter'}),
       R.manques.length ? el('ul', {className: 'journal'}, R.manques.map(m => el('li', {textContent: `${m.metier} à ${m.ville} : ${m.nombre} client${m.nombre > 1 ? 's' : ''} sans artisan`})))
         : p('Quand un client cherche un métier absent de sa ville, il apparaît ici.', 'note')),
@@ -140,12 +140,21 @@ function modifier(a) {
     }), fermer()));
 }
 
+// Tant que le site n'envoie pas d'alerte, l'administrateur prévient les artisans depuis son WhatsApp.
+function prevenir(d) {
+  const l = artisans.filter(a => !a.exemple && a.statut === 'valide' && a.metier === d.metier && a.ville === d.ville);
+  const texte = `Nouvelle demande sur Anam3ak : ${d.metier}, ${lieu(d)}. « ${d.description} » Répondez avec votre prix : https://askali11.github.io/anam3ak/#chantiers`;
+  fenetre('Prévenir les artisans', p(d.client_verifie ? `${d.metier}, ${d.ville}. Le message est déjà écrit, il reste à l'envoyer.` : 'Vérifiez d\'abord le numéro du client : les artisans ne voient pas encore cette demande.'),
+    d.client_verifie && (l.length ? el('div', {className: 'liste'}, l.map(a => el('div', {className: 'item'}, el('h3', {textContent: a.nom}),
+      el('a', {className: 'btn', target: '_blank', rel: 'noopener', textContent: 'Écrire sur WhatsApp', href: `https://wa.me/${inter(a.telephone)}?text=${encodeURIComponent(texte)}`}))))
+      : p('Aucun artisan vérifié pour ce métier dans cette ville. Il faut en recruter un.', 'vide')), el('div', {className: 'act'}, fermer()));
+}
 function vDemandes() {
-  return [el('h1', {textContent: 'Demandes de travaux'}), ...filtrable('demandes', [['etape', Object.entries(ETAPES), 'Toutes les étapes']],
-    f => demandes.filter(d => (!f.etape || d.etape === f.etape) && contient(f.q, d.metier, d.ville, d.quartier, d.description, d.client, d.artisan, d.client_tel)),
-    d => el('article', {className: 'item'}, el('div', {className: 'haut'}, el('h3', {textContent: `${d.metier}, ${lieu(d)}`}), d.exemple && tag('Exemple'), tag(ETAPES[d.etape], d.etape === 'artisan_choisi' ? 'att' : d.etape === 'notee' ? 'ok' : '')),
-      p(d.description), el('p', {}, contact('Client ' + d.client, d.client_tel)), d.artisan && el('p', {}, contact('Artisan ' + d.artisan, d.artisan_tel)), p(`Publiée ${age(d.cree_le)}. ${d.delai}`, 'note'),
-      d.etape !== 'notee' && el('div', {className: 'act'}, d.etape === 'artisan_choisi' && btn('Rouvrir aux autres artisans', () => confirmer('Rouvrir cette demande ?', `${d.artisan} ne sera plus choisi. Le client pourra prendre un autre artisan.`, 'Oui, rouvrir', () => agir('admin_liberer_demande', {p_demande: d.id}, 'Demande rouverte')), 'alt'),
+  return [el('h1', {textContent: 'Demandes de travaux'}), ...filtrable('demandes', [['etape', [['sans', 'Sans réponse'], ...Object.entries(ETAPES)], 'Toutes les étapes']],
+    f => demandes.filter(d => (!f.etape || (f.etape === 'sans' ? d.etape === 'publiee' && !d.reponses : d.etape === f.etape)) && contient(f.q, d.metier, d.ville, d.quartier, d.description, d.client, d.artisan, d.client_tel)),
+    d => el('article', {className: 'item'}, el('div', {className: 'haut'}, el('h3', {textContent: `${d.metier}, ${lieu(d)}`}), d.exemple && tag('Exemple'), !d.client_verifie && !d.exemple && tag('Client non vérifié', 'att'), tag(ETAPES[d.etape], d.etape === 'notee' ? 'ok' : '')),
+      p(d.description), el('p', {}, contact('Client ' + d.client, d.client_tel)), d.artisan && el('p', {}, contact('Artisan ' + d.artisan, d.artisan_tel)), p(`Publiée ${age(d.cree_le)}. ${d.delai}. ${d.reponses} réponse${d.reponses > 1 ? 's' : ''}` + (d.budget_dh ? `. Budget : ${d.budget_dh} DH` : ''), 'note'),
+      d.etape !== 'notee' && el('div', {className: 'act'}, d.etape === 'publiee' && !d.exemple && btn('Prévenir les artisans', () => prevenir(d)), d.etape === 'acceptee' && btn('Rouvrir aux autres artisans', () => confirmer('Rouvrir cette demande ?', `${d.artisan} ne sera plus choisi. Le client pourra choisir une autre réponse.`, 'Oui, rouvrir', () => agir('admin_liberer_demande', {p_demande: d.id}, 'Demande rouverte')), 'alt'),
         btn('Supprimer', () => confirmer('Supprimer cette demande ?', 'À utiliser pour un message abusif ou un doublon. C\'est définitif.', 'Oui, supprimer', () => agir('admin_supprimer_demande', {p_demande: d.id}, 'Demande supprimée')), 'non'))),
     'Aucune demande ici.')];
 }
@@ -174,10 +183,10 @@ function envoyerCode(c) {
 function vComptes() {
   return [el('h1', {textContent: 'Comptes'}), ...filtrable('comptes', [['type', [['client', 'Clients'], ['artisan', 'Artisans'], ['verifier', 'Numéro à vérifier'], ['bloque', 'Bloqués']], 'Tous les comptes']],
     f => comptes.filter(c => (!f.type || (f.type === 'bloque' ? c.bloque : f.type === 'verifier' ? attente().includes(c) : f.type === 'artisan' ? c.artisan : !c.artisan)) && contient(f.q, c.nom, c.telephone, c.email)),
-    c => el('article', {className: 'item'}, el('div', {className: 'haut'}, el('h3', {textContent: c.nom}), c.exemple && tag('Exemple'), c.admin && tag('Administrateur', 'ok'), c.tel_verifie ? tag('WhatsApp vérifié', 'ok') : !c.admin && !c.exemple && tag(c.code_envoye ? 'Code envoyé' : 'Numéro à vérifier', 'att'), c.artisan && tag(c.artisan), c.trophee && tag('Parrain ' + c.trophee), c.bloque && tag('Bloqué', 'ko')),
+    c => el('article', {className: 'item'}, el('div', {className: 'haut'}, el('h3', {textContent: c.nom}), c.exemple && tag('Exemple'), c.admin && tag('Administrateur', 'ok'), c.tel_verifie && !c.admin ? tag('WhatsApp vérifié', 'ok') : !c.admin && !c.exemple && tag(c.code_envoye ? 'Code envoyé' : 'Numéro à vérifier', 'att'), c.artisan && tag(c.artisan), c.trophee && tag('Parrain ' + c.trophee), c.bloque && tag('Bloqué', 'ko')),
       el('p', {}, contact(c.email || 'Téléphone', c.telephone)), p(`Inscrit le ${date(c.cree_le)}. ${c.demandes} demande${c.demandes > 1 ? 's' : ''}, ${c.filleuls} filleul${c.filleuls > 1 ? 's' : ''} validé${c.filleuls > 1 ? 's' : ''}`, 'note'),
       !c.admin && el('div', {className: 'act'}, attente().includes(c) && btn(c.code_envoye ? 'Renvoyer un code' : 'Envoyer le code', () => envoyerCode(c)), c.bloque ? btn('Débloquer', () => agir('admin_bloquer', {p_compte: c.id, p_bloque: false}, c.artisan ? 'Compte débloqué. Remettez sa fiche en ligne dans Artisans' : 'Compte débloqué'), 'alt')
-        : btn('Bloquer', () => confirmer(`Bloquer ${c.nom} ?`, 'Cette personne ne pourra plus publier de demande, ni noter, ni changer sa fiche. Si c\'est un artisan, il est retiré du site.', 'Oui, bloquer', () => agir('admin_bloquer', {p_compte: c.id, p_bloque: true}, 'Compte bloqué')), 'non'))),
+        : btn('Bloquer', () => confirmer(`Bloquer ${c.nom} ?`, 'Cette personne ne pourra plus publier de demande, ni répondre, ni noter, ni changer sa fiche. Si c\'est un artisan, il est retiré du site.', 'Oui, bloquer', () => agir('admin_bloquer', {p_compte: c.id, p_bloque: true}, 'Compte bloqué')), 'non'))),
     'Aucun compte ici.')];
 }
 

@@ -12,4 +12,4 @@ psql -qX -v ON_ERROR_STOP=1 -d "$base" -f tests/environnement.sql
 for m in migrations/*.sql; do psql -qX -v ON_ERROR_STOP=1 -d "$base" -f "$m"; done
 mkdir -p dumps
 pg_dump --schema-only --schema=public --no-owner -d "$base" | grep -v -E '^\\(un)?restrict ' > dumps/schema.sql
-psql -qXAt -v ON_ERROR_STOP=1 -d "$base" -f tests/droits.sql -f tests/parrainage.sql -f tests/administration.sql -f tests/whatsapp.sql -f exemples.sql -f tests/exemples.sql | grep OK$
+psql -qXAt -v ON_ERROR_STOP=1 -d "$base" -f tests/droits.sql -f tests/parrainage.sql -f tests/administration.sql -f tests/whatsapp.sql -f tests/reponses.sql -f exemples.sql -f tests/exemples.sql | grep OK$
