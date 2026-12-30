@@ -14,7 +14,7 @@ Un filleul est validé quand il note son premier vrai chantier (fait par un autr
 
 ## Données d'exemple
 
-`supabase/exemples.sql` crée 13 artisans et 43 clients inventés, marqués « Exemple » sur le site. Pour tout retirer avant le lancement :
+`supabase/exemples.sql` crée 14 artisans et 43 clients inventés, marqués « Exemple » sur le site. Pour tout retirer avant le lancement :
 
 ```sql
 delete from auth.users where email like '%@exemple.invalid';

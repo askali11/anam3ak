@@ -19,7 +19,8 @@ insert into ex_artisans values
   (10,'Driss F.','Serrurier','Rabat','Agdal-Ryad','Agdal',12,150,true,true,true,25,4.7,4.6,4.1,4.8),
   (11,'Abdellah H.','Plombier','Meknès','Hamria','Hamria (Ville Nouvelle)',10,100,true,true,false,16,4.4,4.0,4.5,4.2),
   (12,'Karim N.','Peintre','Oujda',null,null,3,80,false,false,false,4,4.0,3.5,4.2,3.7),
-  (13,'Nabil S.','Électricien','Témara','Témara','Massira 1',7,120,true,true,false,13,4.3,4.4,4.1,4.5);
+  (13,'Nabil S.','Électricien','Témara','Témara','Massira 1',7,120,true,true,false,13,4.3,4.4,4.1,4.5),
+  (14,'Hassan D.','Maçon','Casablanca','Hay Hassani','Oulfa',12,150,true,true,false,15,4.5,4.3,4.4,4.6);
 
 -- 43 clients : 4 parrains (diamant, or, argent, bronze) et leurs 39 filleuls.
 create temp table ex_clients on commit drop as
