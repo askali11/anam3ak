@@ -74,10 +74,10 @@ select pg_temp.egal((select nom || valides || trophee from classement_parrains),
 select pg_temp.moi(52);
 select pg_temp.egal(ajouter_parrain((select c from t_code where id = pg_temp.u(2))), true, 'filleul artisan');
 insert into artisans (nom, metier, ville) values ('Artisan Y', 'Peintre', 'Rabat');
-select pg_temp.egal((select count(*) from artisans_a_verifier()), 0::bigint, 'liste à vérifier cachée');
+select pg_temp.refuse('select admin_artisans()');
 select pg_temp.moi(60);
-select pg_temp.egal((select count(*) from artisans_a_verifier()), 2::bigint, 'liste à vérifier, sans exemple');
-select verifier_artisan((select id from artisans_a_verifier() where nom = 'Artisan Y'), 'valide', true, false, false);
+select pg_temp.egal((select count(*) from json_array_elements(admin_artisans()) x where not (x->>'exemple')::boolean), 2::bigint, 'liste des artisans, sans exemple');
+select verifier_artisan((select (x->>'id')::uuid from json_array_elements(admin_artisans()) x where x->>'nom' = 'Artisan Y'), 'valide', true, false, false);
 select pg_temp.moi(2);
 select pg_temp.egal((select trophee from mon_parrainage()), 'Bronze', 'artisan validé compte');
 

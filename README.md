@@ -7,7 +7,7 @@ Application web pour chercher et qualifier les artisans au Maroc.
 - Recherche par métier, ville et quartier (Casablanca, Rabat, Témara, Tanger, Fès, Meknès)
 - Score de confiance sur 100 : 40 points de vérifications, 60 points de notes clients
 - Comptes clients et artisans, demandes de travaux, accord de l'artisan, puis note après chantier
-- Vérification des artisans par un administrateur
+- Administration sur `/admin/` : artisans, demandes, avis, comptes, trophées, administrateurs, journal
 - Parrainage avec trophées : Bronze (1 filleul validé), Argent (3), Or (10), Diamant (25)
 
 Un filleul est validé quand il note son premier vrai chantier (fait par un autre artisan que son parrain), ou quand sa fiche d'artisan est vérifiée. Pour changer les seuils, modifier la table `paliers`.
@@ -41,7 +41,8 @@ Pour tester le site en local avec un PostgreSQL local : `supabase/tests/serveur.
 
 **Ne jamais mettre un dump des données dans ce dépôt.** Il est public, et les données contiennent des noms et des téléphones.
 
-Après avoir créé son compte, ajouter le premier administrateur dans l'éditeur SQL de Supabase :
+La page `/admin/` n'a aucun droit particulier : la base vérifie chaque action.
+Après avoir créé son compte sur le site, ajouter le premier administrateur dans l'éditeur SQL de Supabase (les suivants s'ajoutent dans Réglages) :
 
 ```sql
 insert into public.administrateurs select id from auth.users where email = 'VOTRE_EMAIL';

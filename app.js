@@ -19,7 +19,7 @@ const CRITERES = ['Qualité', 'Ponctualité', 'Prix respecté', 'Propreté'];
 
 // ---------- État, chargé depuis la base ----------
 let annuaire = [], demandes = [], recues = [], ouvertes = [], classement = [], paliers = [];
-let profil = null, fiche = null, parrainage = null, admin = false, aVerifier = [], charge = false, nouveauMdp = false;
+let profil = null, fiche = null, parrainage = null, admin = false, charge = false, nouveauMdp = false;
 const trouve = id => annuaire.find(a => a.id === id);
 
 const artisan = a => ({id: a.id, nom: a.nom, metier: a.metier, ville: a.ville, arr: a.secteur || '', quartier: a.quartier || '',
@@ -35,7 +35,7 @@ async function chargePublic() {
 }
 
 async function chargeCompte() {
-  profil = fiche = parrainage = null; admin = false; demandes = []; recues = []; ouvertes = []; aVerifier = [];
+  profil = fiche = parrainage = null; admin = false; demandes = []; recues = []; ouvertes = [];
   const u = API.user; if (!u) return;
   profil = (await API.lire('profils?select=*&id=eq.' + u.id))[0] || null;
   if (!profil) {
@@ -50,7 +50,6 @@ async function chargeCompte() {
   fiche = f[0] || null; demandes = d.map(demande); parrainage = p[0]; admin = ad === true;
   if (fiche) recues = (await API.lire('demandes?select=*&artisan_id=eq.' + fiche.id + '&order=cree_le.desc')).map(demande);
   if (fiche?.statut === 'valide') ouvertes = (await API.lire(`demandes?select=*&etape=eq.publiee&client_id=neq.${u.id}&metier=eq.${encodeURIComponent(fiche.metier)}&ville=eq.${encodeURIComponent(fiche.ville)}&order=cree_le.desc`)).map(demande);
-  if (admin) aVerifier = await API.rpc('artisans_a_verifier');
 }
 const recharge = async () => { await Promise.all([chargePublic(), chargeCompte()]); rendu(); };
 
@@ -139,14 +138,9 @@ const STATUTS = {en_attente: ['Vérification en cours', 'Nous vous appellerons p
 function compte() {
   $('invite').hidden = !!API.user; $('mdp').hidden = !nouveauMdp; $('dedans').hidden = !API.user;
   if (!API.user) return;
-  $('moi').innerHTML = `<h2>${esc(profil?.nom || 'Mon compte')}</h2><p>${esc(API.user.email)}${profil ? ', ' + esc(profil.telephone) : ''}</p>${admin ? '<p><b>Administrateur</b></p>' : ''}<div class="row"><button class="btn alt" data-sortir>Se déconnecter</button></div>`;
+  $('moi').innerHTML = `<h2>${esc(profil?.nom || 'Mon compte')}</h2><p>${esc(API.user.email)}${profil ? ', ' + esc(profil.telephone) : ''}</p>${admin ? '<p><a class="btn" href="admin/">Ouvrir l\'administration</a></p>' : ''}<div class="row"><button class="btn alt" data-sortir>Se déconnecter</button></div>`;
   $('join').hidden = !!fiche || !profil;
-  $('fiche').innerHTML = !fiche ? '' : `<div class="empty"><h3>${STATUTS[fiche.statut][0]}</h3><p>${esc(fiche.nom)}, ${esc(fiche.metier)}, ${esc(lieu({...fiche, arr: fiche.secteur}))}</p><p>${STATUTS[fiche.statut][1]}</p></div>`;
-  $('admin').innerHTML = !admin ? '' : '<h2>Artisans à vérifier</h2>' + (aVerifier.map(a => `<form class="req verif" data-id="${a.id}"><h3>${esc(a.nom)}, ${esc(a.metier)}</h3>
-    <p>${esc(a.nom_complet)}, ${esc(a.telephone)}<br>${esc([a.quartier, a.ville].filter(Boolean).join(', '))}, ${a.experience} ans d'expérience</p>${a.presentation ? `<p style="overflow-wrap:anywhere">${esc(a.presentation)}</p>` : ''}
-    <p class="note">${STATUTS[a.statut][0]}</p>
-    ${[['identite', 'Identité contrôlée', a.identite_verifiee], ['metier', 'Métier vérifié', a.metier_verifie], ['references', 'Références appelées', a.references_verifiees]].map(([k, t, v]) => `<label class="check"><input type="checkbox" name="${k}" ${v ? 'checked' : ''}>${t}</label>`).join('')}
-    <div class="row"><button class="btn" value="valide">Mettre en ligne</button><button class="btn alt" value="refuse">Refuser</button></div></form>`).join('') || vide('Rien à vérifier', 'Les nouveaux artisans apparaîtront ici.'));
+  $('fiche').innerHTML = !fiche ? '' : `<div class="empty"><h3>${STATUTS[fiche.statut][0]}</h3><p>${esc(fiche.nom)}, ${esc(fiche.metier)}, ${esc(lieu({...fiche, arr: fiche.secteur}))}</p><p>${fiche.statut === 'refuse' && fiche.motif ? 'Motif : ' + esc(fiche.motif) : STATUTS[fiche.statut][1]}</p></div>`;
 }
 const rendu = () => { liste(); mesDemandes(); trophees(); compte(); };
 
@@ -294,10 +288,6 @@ const ENVOIS = {
 };
 document.addEventListener('submit', e => {
   e.preventDefault(); const f = e.target;
-  if (f.classList.contains('verif')) return fais(e.submitter, async () => {
-    await API.rpc('verifier_artisan', {p_artisan: f.dataset.id, p_statut: e.submitter.value, p_identite: f.identite.checked, p_metier: f.metier.checked, p_references: f.references.checked});
-    await recharge(); toast('Fiche mise à jour');
-  });
   if (ENVOIS[f.id]) fais(e.submitter, async () => ENVOIS[f.id](f));
 });
 document.addEventListener('change', e => {

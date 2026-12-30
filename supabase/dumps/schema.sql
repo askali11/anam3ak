@@ -32,6 +32,285 @@ COMMENT ON SCHEMA public IS 'standard public schema';
 
 
 --
+-- Name: admin_ajouter_admin(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.admin_ajouter_admin(p_email text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v_id uuid;
+begin
+  perform public.exiger_admin();
+  select id into v_id from auth.users where lower(email) = lower(trim(p_email)) and email_confirmed_at is not null and email not like '%@exemple.invalid';
+  if v_id is null then raise exception 'Aucun compte confirmé avec cet e-mail. La personne doit d''abord s''inscrire sur le site'; end if;
+  insert into public.administrateurs values (v_id) on conflict do nothing;
+  if not found then raise exception 'Cette personne est déjà administrateur'; end if;
+  perform public.noter_journal('Administrateur ajouté', lower(trim(p_email)));
+end $$;
+
+
+--
+-- Name: admin_artisans(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.admin_artisans() RETURNS json
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  perform public.exiger_admin();
+  return (select coalesce(json_agg(x), '[]') from (
+    select a.*, p.nom as nom_complet, p.telephone, p.bloque, u.email, coalesce(i.texte, '') as note_interne, s.score, s.chantiers_notes
+    from public.artisans a join public.profils p on p.id = a.user_id join auth.users u on u.id = a.user_id
+    left join public.notes_internes i on i.artisan_id = a.id left join public.artisans_publics s on s.id = a.id
+    order by a.exemple, a.statut <> 'en_attente', a.cree_le desc limit 2000) x);
+end $$;
+
+
+--
+-- Name: admin_avis(boolean); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.admin_avis(p_exemples boolean DEFAULT false) RETURNS json
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  perform public.exiger_admin();
+  return (select coalesce(json_agg(x), '[]') from (
+    select n.*, a.nom as artisan, c.nom as client, c.exemple
+    from public.notes n join public.artisans a on a.id = n.artisan_id
+    join public.demandes d on d.id = n.demande_id join public.profils c on c.id = d.client_id
+    where p_exemples or not c.exemple order by n.cree_le desc limit 1000) x);
+end $$;
+
+
+--
+-- Name: admin_bloquer(uuid, boolean); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.admin_bloquer(p_compte uuid, p_bloque boolean) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v_nom text;
+begin
+  perform public.exiger_admin();
+  if exists (select 1 from public.administrateurs where user_id = p_compte) then raise exception 'Un administrateur ne peut pas être bloqué'; end if;
+  update public.profils set bloque = p_bloque where id = p_compte returning nom into v_nom;
+  if v_nom is null then raise exception 'Compte introuvable'; end if;
+  if p_bloque then update public.artisans set statut = 'refuse', motif = 'Compte bloqué' where user_id = p_compte; end if;
+  perform public.noter_journal(case when p_bloque then 'Compte bloqué' else 'Compte débloqué' end, v_nom);
+end $$;
+
+
+--
+-- Name: admin_comptes(boolean); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.admin_comptes(p_exemples boolean DEFAULT false) RETURNS json
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  perform public.exiger_admin();
+  return (select coalesce(json_agg(x), '[]') from (
+    select p.id, p.nom, p.telephone, p.bloque, p.exemple, p.cree_le, u.email, a.metier as artisan,
+      exists (select 1 from public.administrateurs where user_id = p.id) as admin,
+      (select count(*)::int from public.demandes where client_id = p.id) as demandes,
+      (select count(*)::int from public.parrainages where parrain_id = p.id and valide_le is not null) as filleuls,
+      public.trophee_de(p.id) as trophee
+    from public.profils p join auth.users u on u.id = p.id left join public.artisans a on a.user_id = p.id
+    where p_exemples or not p.exemple order by p.cree_le desc limit 2000) x);
+end $$;
+
+
+--
+-- Name: admin_demandes(boolean); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.admin_demandes(p_exemples boolean DEFAULT false) RETURNS json
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  perform public.exiger_admin();
+  return (select coalesce(json_agg(x), '[]') from (
+    select d.*, c.nom as client, c.telephone as client_tel, a.nom as artisan, ap.telephone as artisan_tel, c.exemple
+    from public.demandes d join public.profils c on c.id = d.client_id
+    left join public.artisans a on a.id = d.artisan_id left join public.profils ap on ap.id = a.user_id
+    where p_exemples or not c.exemple order by d.cree_le desc limit 1000) x);
+end $$;
+
+
+--
+-- Name: admin_equipe(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.admin_equipe() RETURNS json
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  perform public.exiger_admin();
+  return json_build_object(
+    'admins', (select coalesce(json_agg(x), '[]') from (select u.id, u.email, u.id = auth.uid() as moi
+      from public.administrateurs a join auth.users u on u.id = a.user_id order by u.email) x),
+    'journal', (select coalesce(json_agg(x), '[]') from (select j.action, j.cible, j.cree_le, coalesce(u.email, 'compte supprimé') as email
+      from public.journal j left join auth.users u on u.id = j.admin_id order by j.id desc limit 200) x));
+end $$;
+
+
+--
+-- Name: admin_liberer_demande(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.admin_liberer_demande(p_demande uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v_d public.demandes;
+begin
+  perform public.exiger_admin();
+  update public.demandes set etape = 'publiee', artisan_id = null where id = p_demande and etape = 'artisan_choisi' returning * into v_d;
+  if v_d.id is null then raise exception 'Seule une demande sans réponse peut être rouverte'; end if;
+  perform public.noter_journal('Demande rouverte', v_d.metier || ', ' || v_d.ville);
+end $$;
+
+
+--
+-- Name: admin_masquer_avis(uuid, boolean); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.admin_masquer_avis(p_demande uuid, p_masque boolean) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v_nom text;
+begin
+  perform public.exiger_admin();
+  update public.notes n set masque = p_masque from public.artisans a where n.demande_id = p_demande and a.id = n.artisan_id returning a.nom into v_nom;
+  if v_nom is null then raise exception 'Avis introuvable'; end if;
+  perform public.noter_journal(case when p_masque then 'Avis masqué' else 'Avis affiché' end, 'Artisan : ' || v_nom);
+end $$;
+
+
+--
+-- Name: admin_modifier_artisan(uuid, text, text, text, text, text, integer, integer, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.admin_modifier_artisan(p_artisan uuid, p_nom text, p_metier text, p_ville text, p_secteur text, p_quartier text, p_experience integer, p_deplacement integer, p_presentation text, p_note text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  perform public.exiger_admin();
+  update public.artisans set nom = trim(p_nom), metier = p_metier, ville = p_ville, secteur = nullif(p_secteur, ''), quartier = nullif(p_quartier, ''),
+    experience = p_experience, deplacement_dh = p_deplacement, presentation = trim(p_presentation) where id = p_artisan;
+  if not found then raise exception 'Artisan introuvable'; end if;
+  if trim(coalesce(p_note, '')) = '' then delete from public.notes_internes where artisan_id = p_artisan;
+  else insert into public.notes_internes values (p_artisan, trim(p_note)) on conflict (artisan_id) do update set texte = excluded.texte; end if;
+  perform public.noter_journal('Fiche modifiée', trim(p_nom));
+end $$;
+
+
+--
+-- Name: admin_paliers(integer, integer, integer, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.admin_paliers(p_bronze integer, p_argent integer, p_or integer, p_diamant integer) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  perform public.exiger_admin();
+  if not coalesce(0 < p_bronze and p_bronze < p_argent and p_argent < p_or and p_or < p_diamant and p_diamant <= 10000, false) then
+    raise exception 'Chaque trophée doit demander plus de filleuls que le précédent'; end if;
+  update public.paliers set seuil = seuil + 1000000 where true;
+  update public.paliers set seuil = case trophee when 'Bronze' then p_bronze when 'Argent' then p_argent when 'Or' then p_or else p_diamant end where true;
+  perform public.noter_journal('Trophées modifiés', format('%s, %s, %s, %s filleuls', p_bronze, p_argent, p_or, p_diamant));
+end $$;
+
+
+--
+-- Name: admin_resume(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.admin_resume() RETURNS json
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  perform public.exiger_admin();
+  return json_build_object(
+    'a_verifier', (select count(*) from public.artisans where statut = 'en_attente' and not exemple),
+    'en_ligne', (select count(*) from public.artisans where statut = 'valide' and not exemple),
+    'comptes', (select count(*) from public.profils where not exemple),
+    'comptes_7j', (select count(*) from public.profils where not exemple and cree_le > now() - interval '7 days'),
+    'demandes', (select count(*) from public.demandes d join public.profils p on p.id = d.client_id where not p.exemple),
+    'demandes_7j', (select count(*) from public.demandes d join public.profils p on p.id = d.client_id where not p.exemple and d.cree_le > now() - interval '7 days'),
+    'sans_reponse', (select count(*) from public.demandes d join public.profils p on p.id = d.client_id where not p.exemple and d.etape = 'artisan_choisi'),
+    'sans_artisan', (select count(*) from public.demandes d join public.profils p on p.id = d.client_id where not p.exemple and d.etape = 'publiee'),
+    'exemples', (select count(*) from public.artisans where exemple),
+    'manques', (select coalesce(json_agg(x), '[]') from (
+      select d.metier, d.ville, count(*)::int as nombre from public.demandes d join public.profils p on p.id = d.client_id
+      where not p.exemple and d.etape = 'publiee' and not exists (select 1 from public.artisans a
+        where a.metier = d.metier and a.ville = d.ville and a.statut = 'valide' and not a.exemple)
+      group by d.metier, d.ville order by count(*) desc limit 10) x));
+end $$;
+
+
+--
+-- Name: admin_retirer_admin(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.admin_retirer_admin(p_compte uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  perform public.exiger_admin();
+  if p_compte = auth.uid() then raise exception 'Vous ne pouvez pas retirer votre propre accès'; end if;
+  delete from public.administrateurs where user_id = p_compte;
+  if not found then raise exception 'Administrateur introuvable'; end if;
+  perform public.noter_journal('Administrateur retiré', (select email from auth.users where id = p_compte));
+end $$;
+
+
+--
+-- Name: admin_supprimer_demande(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.admin_supprimer_demande(p_demande uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v_d public.demandes;
+begin
+  perform public.exiger_admin();
+  delete from public.demandes where id = p_demande and etape <> 'notee' returning * into v_d;
+  if v_d.id is null then raise exception 'Une demande notée ne se supprime pas : masquez plutôt son avis'; end if;
+  perform public.noter_journal('Demande supprimée', v_d.metier || ', ' || v_d.ville);
+end $$;
+
+
+--
+-- Name: admin_supprimer_exemples(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.admin_supprimer_exemples() RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  perform public.exiger_admin();
+  delete from auth.users where email like '%@exemple.invalid';
+  perform public.noter_journal('Exemples supprimés', '');
+end $$;
+
+
+--
 -- Name: ajouter_parrain(text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -51,22 +330,6 @@ begin
   insert into public.parrainages (filleul_id, parrain_id) values (auth.uid(), v_parrain) on conflict do nothing;
   return found;
 end $$;
-
-
---
--- Name: artisans_a_verifier(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.artisans_a_verifier() RETURNS TABLE(id uuid, nom text, nom_complet text, telephone text, metier text, ville text, quartier text, experience smallint, presentation text, statut text, identite_verifiee boolean, metier_verifie boolean, references_verifiees boolean)
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-  select a.id, a.nom, p.nom, p.telephone, a.metier, a.ville, coalesce(a.quartier, a.secteur), a.experience, a.presentation,
-    a.statut, a.identite_verifiee, a.metier_verifie, a.references_verifiees
-  from public.artisans a join public.profils p on p.id = a.user_id
-  where public.est_admin() and not a.exemple
-  order by a.statut <> 'en_attente', a.cree_le;
-$$;
 
 
 --
@@ -143,6 +406,19 @@ $$;
 
 
 --
+-- Name: exiger_admin(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.exiger_admin() RETURNS void
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  if not public.est_admin() then raise exception 'Réservé aux administrateurs'; end if;
+end $$;
+
+
+--
 -- Name: mon_parrainage(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -193,6 +469,34 @@ end $$;
 
 
 --
+-- Name: noter_journal(text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.noter_journal(p_action text, p_cible text) RETURNS void
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  insert into public.journal (admin_id, action, cible) values (auth.uid(), p_action, coalesce(p_cible, ''));
+$$;
+
+
+--
+-- Name: refuser_compte_bloque(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.refuser_compte_bloque() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  if exists (select 1 from public.profils where id = auth.uid() and bloque) then
+    raise exception 'Votre compte est bloqué. Contactez Anam3ak';
+  end if;
+  return new;
+end $$;
+
+
+--
 -- Name: repondre_demande(uuid, boolean); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -218,6 +522,7 @@ CREATE FUNCTION public.revoir_artisan_modifie() RETURNS trigger
     SET search_path TO ''
     AS $$
 begin
+  if public.est_admin() and old.user_id is distinct from auth.uid() then return new; end if;
   if new.metier <> old.metier then
     new.metier_verifie := false;
     new.references_verifiees := false;
@@ -294,18 +599,22 @@ end $$;
 
 
 --
--- Name: verifier_artisan(uuid, text, boolean, boolean, boolean); Type: FUNCTION; Schema: public; Owner: -
+-- Name: verifier_artisan(uuid, text, boolean, boolean, boolean, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.verifier_artisan(p_artisan uuid, p_statut text, p_identite boolean, p_metier boolean, p_references boolean) RETURNS void
+CREATE FUNCTION public.verifier_artisan(p_artisan uuid, p_statut text, p_identite boolean, p_metier boolean, p_references boolean, p_motif text DEFAULT ''::text) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $$
+declare v_nom text;
 begin
-  if not public.est_admin() then raise exception 'Réservé aux administrateurs'; end if;
-  update public.artisans set statut = p_statut, identite_verifiee = p_identite,
-    metier_verifie = p_metier, references_verifiees = p_references where id = p_artisan;
-  if not found then raise exception 'Artisan introuvable'; end if;
+  perform public.exiger_admin();
+  if p_statut = 'valide' and exists (select 1 from public.artisans a join public.profils p on p.id = a.user_id where a.id = p_artisan and p.bloque) then
+    raise exception 'Débloquez d''abord ce compte'; end if;
+  update public.artisans set statut = p_statut, identite_verifiee = p_identite, metier_verifie = p_metier, references_verifiees = p_references,
+    motif = case when p_statut = 'refuse' then trim(coalesce(p_motif, '')) else '' end where id = p_artisan returning nom into v_nom;
+  if v_nom is null then raise exception 'Artisan introuvable'; end if;
+  perform public.noter_journal(case p_statut when 'valide' then 'Artisan mis en ligne' when 'refuse' then 'Artisan retiré ou refusé' else 'Artisan remis en vérification' end, v_nom);
 end $$;
 
 
@@ -343,9 +652,11 @@ CREATE TABLE public.artisans (
     references_verifiees boolean DEFAULT false NOT NULL,
     cree_le timestamp with time zone DEFAULT now() NOT NULL,
     exemple boolean DEFAULT false NOT NULL,
+    motif text DEFAULT ''::text NOT NULL,
     CONSTRAINT artisans_deplacement_dh_check CHECK (((deplacement_dh >= 0) AND (deplacement_dh <= 5000))),
     CONSTRAINT artisans_experience_check CHECK (((experience >= 0) AND (experience <= 60))),
     CONSTRAINT artisans_metier_check CHECK ((metier = ANY (ARRAY['Plombier'::text, 'Électricien'::text, 'Peintre'::text, 'Menuisier'::text, 'Maçon'::text, 'Carreleur'::text, 'Climatisation'::text, 'Serrurier'::text]))),
+    CONSTRAINT artisans_motif_check CHECK ((char_length(motif) <= 300)),
     CONSTRAINT artisans_nom_check CHECK (((char_length(nom) >= 2) AND (char_length(nom) <= 40))),
     CONSTRAINT artisans_presentation_check CHECK ((char_length(presentation) <= 300)),
     CONSTRAINT artisans_statut_check CHECK ((statut = ANY (ARRAY['en_attente'::text, 'valide'::text, 'refuse'::text]))),
@@ -366,6 +677,7 @@ CREATE TABLE public.notes (
     proprete smallint NOT NULL,
     commentaire text DEFAULT ''::text NOT NULL,
     cree_le timestamp with time zone DEFAULT now() NOT NULL,
+    masque boolean DEFAULT false NOT NULL,
     CONSTRAINT notes_commentaire_check CHECK ((char_length(commentaire) <= 500)),
     CONSTRAINT notes_ponctualite_check CHECK (((ponctualite >= 1) AND (ponctualite <= 5))),
     CONSTRAINT notes_prix_respecte_check CHECK (((prix_respecte >= 1) AND (prix_respecte <= 5))),
@@ -406,7 +718,7 @@ CREATE VIEW public.artisans_publics AS
             avg(notes.prix_respecte) AS prix_respecte,
             avg(notes.proprete) AS proprete
            FROM public.notes
-          WHERE (notes.artisan_id = a.id)) n)
+          WHERE ((notes.artisan_id = a.id) AND (NOT notes.masque))) n)
   WHERE (a.statut = 'valide'::text);
 
 
@@ -424,7 +736,7 @@ CREATE VIEW public.avis_publics AS
     (n.cree_le)::date AS date
    FROM (public.notes n
      JOIN public.artisans a ON ((a.id = n.artisan_id)))
-  WHERE (a.statut = 'valide'::text);
+  WHERE ((a.statut = 'valide'::text) AND (NOT n.masque));
 
 
 --
@@ -465,6 +777,44 @@ CREATE TABLE public.demandes (
 
 
 --
+-- Name: journal; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.journal (
+    id bigint NOT NULL,
+    admin_id uuid,
+    action text NOT NULL,
+    cible text DEFAULT ''::text NOT NULL,
+    cree_le timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: journal_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.journal ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.journal_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: notes_internes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.notes_internes (
+    artisan_id uuid NOT NULL,
+    texte text NOT NULL,
+    CONSTRAINT notes_internes_texte_check CHECK ((char_length(texte) <= 1000))
+);
+
+
+--
 -- Name: paliers; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -501,6 +851,7 @@ CREATE TABLE public.profils (
     exemple boolean DEFAULT false NOT NULL,
     code_parrainage text DEFAULT upper(substr(md5((gen_random_uuid())::text), 1, 7)) NOT NULL,
     classement_visible boolean DEFAULT false NOT NULL,
+    bloque boolean DEFAULT false NOT NULL,
     CONSTRAINT profils_nom_check CHECK (((char_length(nom) >= 2) AND (char_length(nom) <= 60))),
     CONSTRAINT profils_telephone_check CHECK ((telephone ~ '^\+?[0-9]{9,15}$'::text))
 );
@@ -536,6 +887,22 @@ ALTER TABLE ONLY public.artisans
 
 ALTER TABLE ONLY public.demandes
     ADD CONSTRAINT demandes_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: journal journal_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journal
+    ADD CONSTRAINT journal_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: notes_internes notes_internes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notes_internes
+    ADD CONSTRAINT notes_internes_pkey PRIMARY KEY (artisan_id);
 
 
 --
@@ -654,6 +1021,13 @@ CREATE OR REPLACE VIEW public.classement_parrains AS
 
 
 --
+-- Name: artisans artisans_bloque; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER artisans_bloque BEFORE INSERT OR UPDATE ON public.artisans FOR EACH ROW EXECUTE FUNCTION public.refuser_compte_bloque();
+
+
+--
 -- Name: artisans artisans_modifies; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -665,6 +1039,20 @@ CREATE TRIGGER artisans_modifies BEFORE UPDATE OF nom, metier ON public.artisans
 --
 
 CREATE TRIGGER artisans_parrainage AFTER UPDATE OF statut ON public.artisans FOR EACH ROW EXECUTE FUNCTION public.valider_parrainage_artisan();
+
+
+--
+-- Name: demandes demandes_bloque; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER demandes_bloque BEFORE INSERT OR UPDATE ON public.demandes FOR EACH ROW EXECUTE FUNCTION public.refuser_compte_bloque();
+
+
+--
+-- Name: notes notes_bloque; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER notes_bloque BEFORE INSERT ON public.notes FOR EACH ROW EXECUTE FUNCTION public.refuser_compte_bloque();
 
 
 --
@@ -707,6 +1095,14 @@ ALTER TABLE ONLY public.demandes
 
 
 --
+-- Name: journal journal_admin_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journal
+    ADD CONSTRAINT journal_admin_id_fkey FOREIGN KEY (admin_id) REFERENCES auth.users(id) ON DELETE SET NULL;
+
+
+--
 -- Name: notes notes_artisan_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -720,6 +1116,14 @@ ALTER TABLE ONLY public.notes
 
 ALTER TABLE ONLY public.notes
     ADD CONSTRAINT notes_demande_id_fkey FOREIGN KEY (demande_id) REFERENCES public.demandes(id) ON DELETE CASCADE;
+
+
+--
+-- Name: notes_internes notes_internes_artisan_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notes_internes
+    ADD CONSTRAINT notes_internes_artisan_id_fkey FOREIGN KEY (artisan_id) REFERENCES public.artisans(id) ON DELETE CASCADE;
 
 
 --
@@ -779,6 +1183,12 @@ CREATE POLICY "créer son profil" ON public.profils FOR INSERT TO authenticated 
 ALTER TABLE public.demandes ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: journal; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.journal ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: demandes lire les demandes qui me concernent; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -827,6 +1237,12 @@ CREATE POLICY "modifier son profil" ON public.profils FOR UPDATE TO authenticate
 ALTER TABLE public.notes ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: notes_internes; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.notes_internes ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: paliers; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -868,21 +1284,147 @@ GRANT USAGE ON SCHEMA public TO service_role;
 
 
 --
+-- Name: FUNCTION admin_ajouter_admin(p_email text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.admin_ajouter_admin(p_email text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.admin_ajouter_admin(p_email text) TO service_role;
+GRANT ALL ON FUNCTION public.admin_ajouter_admin(p_email text) TO authenticated;
+
+
+--
+-- Name: FUNCTION admin_artisans(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.admin_artisans() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.admin_artisans() TO service_role;
+GRANT ALL ON FUNCTION public.admin_artisans() TO authenticated;
+
+
+--
+-- Name: FUNCTION admin_avis(p_exemples boolean); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.admin_avis(p_exemples boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.admin_avis(p_exemples boolean) TO service_role;
+GRANT ALL ON FUNCTION public.admin_avis(p_exemples boolean) TO authenticated;
+
+
+--
+-- Name: FUNCTION admin_bloquer(p_compte uuid, p_bloque boolean); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.admin_bloquer(p_compte uuid, p_bloque boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.admin_bloquer(p_compte uuid, p_bloque boolean) TO service_role;
+GRANT ALL ON FUNCTION public.admin_bloquer(p_compte uuid, p_bloque boolean) TO authenticated;
+
+
+--
+-- Name: FUNCTION admin_comptes(p_exemples boolean); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.admin_comptes(p_exemples boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.admin_comptes(p_exemples boolean) TO service_role;
+GRANT ALL ON FUNCTION public.admin_comptes(p_exemples boolean) TO authenticated;
+
+
+--
+-- Name: FUNCTION admin_demandes(p_exemples boolean); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.admin_demandes(p_exemples boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.admin_demandes(p_exemples boolean) TO service_role;
+GRANT ALL ON FUNCTION public.admin_demandes(p_exemples boolean) TO authenticated;
+
+
+--
+-- Name: FUNCTION admin_equipe(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.admin_equipe() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.admin_equipe() TO service_role;
+GRANT ALL ON FUNCTION public.admin_equipe() TO authenticated;
+
+
+--
+-- Name: FUNCTION admin_liberer_demande(p_demande uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.admin_liberer_demande(p_demande uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.admin_liberer_demande(p_demande uuid) TO service_role;
+GRANT ALL ON FUNCTION public.admin_liberer_demande(p_demande uuid) TO authenticated;
+
+
+--
+-- Name: FUNCTION admin_masquer_avis(p_demande uuid, p_masque boolean); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.admin_masquer_avis(p_demande uuid, p_masque boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.admin_masquer_avis(p_demande uuid, p_masque boolean) TO service_role;
+GRANT ALL ON FUNCTION public.admin_masquer_avis(p_demande uuid, p_masque boolean) TO authenticated;
+
+
+--
+-- Name: FUNCTION admin_modifier_artisan(p_artisan uuid, p_nom text, p_metier text, p_ville text, p_secteur text, p_quartier text, p_experience integer, p_deplacement integer, p_presentation text, p_note text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.admin_modifier_artisan(p_artisan uuid, p_nom text, p_metier text, p_ville text, p_secteur text, p_quartier text, p_experience integer, p_deplacement integer, p_presentation text, p_note text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.admin_modifier_artisan(p_artisan uuid, p_nom text, p_metier text, p_ville text, p_secteur text, p_quartier text, p_experience integer, p_deplacement integer, p_presentation text, p_note text) TO service_role;
+GRANT ALL ON FUNCTION public.admin_modifier_artisan(p_artisan uuid, p_nom text, p_metier text, p_ville text, p_secteur text, p_quartier text, p_experience integer, p_deplacement integer, p_presentation text, p_note text) TO authenticated;
+
+
+--
+-- Name: FUNCTION admin_paliers(p_bronze integer, p_argent integer, p_or integer, p_diamant integer); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.admin_paliers(p_bronze integer, p_argent integer, p_or integer, p_diamant integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.admin_paliers(p_bronze integer, p_argent integer, p_or integer, p_diamant integer) TO service_role;
+GRANT ALL ON FUNCTION public.admin_paliers(p_bronze integer, p_argent integer, p_or integer, p_diamant integer) TO authenticated;
+
+
+--
+-- Name: FUNCTION admin_resume(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.admin_resume() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.admin_resume() TO service_role;
+GRANT ALL ON FUNCTION public.admin_resume() TO authenticated;
+
+
+--
+-- Name: FUNCTION admin_retirer_admin(p_compte uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.admin_retirer_admin(p_compte uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.admin_retirer_admin(p_compte uuid) TO service_role;
+GRANT ALL ON FUNCTION public.admin_retirer_admin(p_compte uuid) TO authenticated;
+
+
+--
+-- Name: FUNCTION admin_supprimer_demande(p_demande uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.admin_supprimer_demande(p_demande uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.admin_supprimer_demande(p_demande uuid) TO service_role;
+GRANT ALL ON FUNCTION public.admin_supprimer_demande(p_demande uuid) TO authenticated;
+
+
+--
+-- Name: FUNCTION admin_supprimer_exemples(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.admin_supprimer_exemples() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.admin_supprimer_exemples() TO service_role;
+GRANT ALL ON FUNCTION public.admin_supprimer_exemples() TO authenticated;
+
+
+--
 -- Name: FUNCTION ajouter_parrain(p_code text); Type: ACL; Schema: public; Owner: -
 --
 
 REVOKE ALL ON FUNCTION public.ajouter_parrain(p_code text) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.ajouter_parrain(p_code text) TO service_role;
 GRANT ALL ON FUNCTION public.ajouter_parrain(p_code text) TO authenticated;
-
-
---
--- Name: FUNCTION artisans_a_verifier(); Type: ACL; Schema: public; Owner: -
---
-
-REVOKE ALL ON FUNCTION public.artisans_a_verifier() FROM PUBLIC;
-GRANT ALL ON FUNCTION public.artisans_a_verifier() TO service_role;
-GRANT ALL ON FUNCTION public.artisans_a_verifier() TO authenticated;
 
 
 --
@@ -931,6 +1473,14 @@ GRANT ALL ON FUNCTION public.est_mon_profil_artisan(p_artisan uuid) TO authentic
 
 
 --
+-- Name: FUNCTION exiger_admin(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.exiger_admin() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.exiger_admin() TO service_role;
+
+
+--
 -- Name: FUNCTION mon_parrainage(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -956,6 +1506,22 @@ GRANT ALL ON FUNCTION public.nom_court(p_nom text) TO authenticated;
 REVOKE ALL ON FUNCTION public.noter_artisan(p_demande uuid, p_qualite integer, p_ponctualite integer, p_prix integer, p_proprete integer, p_commentaire text) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.noter_artisan(p_demande uuid, p_qualite integer, p_ponctualite integer, p_prix integer, p_proprete integer, p_commentaire text) TO service_role;
 GRANT ALL ON FUNCTION public.noter_artisan(p_demande uuid, p_qualite integer, p_ponctualite integer, p_prix integer, p_proprete integer, p_commentaire text) TO authenticated;
+
+
+--
+-- Name: FUNCTION noter_journal(p_action text, p_cible text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.noter_journal(p_action text, p_cible text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.noter_journal(p_action text, p_cible text) TO service_role;
+
+
+--
+-- Name: FUNCTION refuser_compte_bloque(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.refuser_compte_bloque() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.refuser_compte_bloque() TO service_role;
 
 
 --
@@ -1011,12 +1577,12 @@ GRANT ALL ON FUNCTION public.valider_parrainage_client() TO service_role;
 
 
 --
--- Name: FUNCTION verifier_artisan(p_artisan uuid, p_statut text, p_identite boolean, p_metier boolean, p_references boolean); Type: ACL; Schema: public; Owner: -
+-- Name: FUNCTION verifier_artisan(p_artisan uuid, p_statut text, p_identite boolean, p_metier boolean, p_references boolean, p_motif text); Type: ACL; Schema: public; Owner: -
 --
 
-REVOKE ALL ON FUNCTION public.verifier_artisan(p_artisan uuid, p_statut text, p_identite boolean, p_metier boolean, p_references boolean) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.verifier_artisan(p_artisan uuid, p_statut text, p_identite boolean, p_metier boolean, p_references boolean) TO service_role;
-GRANT ALL ON FUNCTION public.verifier_artisan(p_artisan uuid, p_statut text, p_identite boolean, p_metier boolean, p_references boolean) TO authenticated;
+REVOKE ALL ON FUNCTION public.verifier_artisan(p_artisan uuid, p_statut text, p_identite boolean, p_metier boolean, p_references boolean, p_motif text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.verifier_artisan(p_artisan uuid, p_statut text, p_identite boolean, p_metier boolean, p_references boolean, p_motif text) TO service_role;
+GRANT ALL ON FUNCTION public.verifier_artisan(p_artisan uuid, p_statut text, p_identite boolean, p_metier boolean, p_references boolean, p_motif text) TO authenticated;
 
 
 --
@@ -1172,6 +1738,20 @@ GRANT INSERT(description) ON TABLE public.demandes TO authenticated;
 --
 
 GRANT INSERT(delai) ON TABLE public.demandes TO authenticated;
+
+
+--
+-- Name: TABLE journal; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.journal TO service_role;
+
+
+--
+-- Name: TABLE notes_internes; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.notes_internes TO service_role;
 
 
 --

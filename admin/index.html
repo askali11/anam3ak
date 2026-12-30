@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; connect-src 'self' https://dkaohudyhhjtbvjkyjri.supabase.co; form-action 'none'; base-uri 'none'">
+<title>Administration Anam3ak</title>
+<link rel="icon" href="../logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="admin.css?v=1">
+</head>
+<body>
+<header><img src="../logo.svg" alt=""><b>Administration</b><a href="../">Voir le site</a><button id="sortir" type="button" class="lien" hidden>Se déconnecter</button></header>
+<main id="entree">
+  <h1>Connexion</h1>
+  <p>Réservé aux administrateurs d'Anam3ak. Utilisez le même compte que sur le site.</p>
+  <form id="login">
+    <label>E-mail<input id="l-email" type="email" autocomplete="username" required></label>
+    <label>Mot de passe<input id="l-mdp" type="password" autocomplete="current-password" required></label>
+    <p class="msg" id="l-msg" role="alert"></p>
+    <button class="btn">Se connecter</button>
+  </form>
+  <p><a href="../#compte">Créer un compte ou retrouver mon mot de passe</a></p>
+</main>
+<div id="app" hidden>
+  <nav id="onglets" aria-label="Administration"></nav>
+  <main id="vue" tabindex="-1"></main>
+</div>
+<dialog id="dlg" aria-labelledby="dt"></dialog>
+<div id="toast" role="status"></div>
+<script src="../api.js"></script>
+<script src="../quartiers.js"></script>
+<script src="admin.js?v=1"></script>
+</body>
+</html>
