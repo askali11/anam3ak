@@ -207,14 +207,19 @@ function vJournal() {
 }
 
 // ---------- Connexion ----------
-function sortie(message = '') { if (dlg.open) dlg.close(); $('app').hidden = $('sortir').hidden = true; $('entree').hidden = false; $('vue').replaceChildren(); $('l-msg').textContent = message; R = {}; artisans = demandes = avis = comptes = []; }
+// L'e-mail du dernier administrateur connecté est gardé sur cet appareil seulement : la page est publique, il n'y est pas écrit.
+const MEMOIRE = 'anam3ak-admin-email';
+function preremplir() { try { $('l-email').value ||= localStorage.getItem(MEMOIRE) || ''; } catch {} }
+function sortie(message = '') { if (dlg.open) dlg.close(); $('app').hidden = $('sortir').hidden = true; $('entree').hidden = false; $('vue').replaceChildren(); $('l-msg').textContent = message; preremplir(); R = {}; artisans = demandes = avis = comptes = []; }
 async function entrer() {
   if (await API.rpc('est_admin') !== true) return sortie('Ce compte n\'est pas administrateur.');
   exemples = false; R = await API.rpc('admin_resume'); exemples = R.comptes <= 1 && R.exemples > 0; // au début, il n'y a que des exemples à montrer
+  try { localStorage.setItem(MEMOIRE, API.user.email || ''); } catch {}
   await charger(); $('entree').hidden = true; $('app').hidden = $('sortir').hidden = false;
 }
 $('login').onsubmit = e => { e.preventDefault(); const b = e.submitter; $('l-msg').textContent = ''; b.disabled = true;
   API.connexion($('l-email').value.trim(), $('l-mdp').value).then(() => { $('l-mdp').value = ''; return entrer(); }).catch(x => sortie(x.message)).finally(() => b.disabled = false); };
 $('sortir').onclick = e => fais(e.currentTarget, async () => { await API.deconnexion(); sortie('Vous êtes déconnecté.'); });
+preremplir();
 if (API.user) entrer().catch(x => sortie(x.message));
 }
