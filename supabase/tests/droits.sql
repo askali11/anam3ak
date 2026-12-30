@@ -8,6 +8,10 @@ end $$;
 create function pg_temp.egal(a anyelement, b anyelement, m text) returns void language plpgsql as $$
 begin if a is distinct from b then raise exception 'ÉCHEC % : % au lieu de %', m, a, b; end if; end $$;
 
+-- Ces tests partent de numéros déjà vérifiés ; la vérification elle-même est testée dans whatsapp.sql.
+create function public.t_verifie() returns trigger language plpgsql as $$ begin new.numero_verifie := true; return new; end $$;
+create trigger t_verifie before insert on profils for each row execute function public.t_verifie();
+
 -- c1 : client, c2 : autre client, a1 : artisan, ad : administrateur
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000000c1'), ('00000000-0000-0000-0000-0000000000c2'),
   ('00000000-0000-0000-0000-0000000000a1'), ('00000000-0000-0000-0000-0000000000ad');
@@ -79,15 +83,15 @@ select pg_temp.refuse('select * from notes');
 select pg_temp.refuse('select est_admin()');
 select pg_temp.refuse('delete from artisans_publics');
 
--- Adresse non confirmée, compte inconnu ou bloqué : rien. Compte confirmé : tout l'annuaire.
-reset role; update auth.users set email_confirmed_at = null where id = '00000000-0000-0000-0000-0000000000c2'; set role authenticated;
+-- Numéro non vérifié, compte inconnu ou bloqué : rien. Numéro vérifié : tout l'annuaire.
+set role authenticated;
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c2';
-select pg_temp.egal((select count(*) from artisans_publics) + (select count(*) from avis_publics), 0::bigint, 'adresse non confirmée');
+select pg_temp.egal((select count(*) from artisans_publics) + (select count(*) from avis_publics), 0::bigint, 'numéro non vérifié');
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000ff';
 select pg_temp.egal((select count(*) from artisans_publics), 0::bigint, 'compte inconnu');
-reset role; update auth.users set email_confirmed_at = now() where id = '00000000-0000-0000-0000-0000000000c2'; set role authenticated;
+reset role; insert into profils (id, nom, telephone) values ('00000000-0000-0000-0000-0000000000c2', 'Client Deux', '0600000003'); set role authenticated;
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c2';
-select pg_temp.egal((select count(*) from artisans_publics) + (select count(*) from avis_publics), 2::bigint, 'adresse confirmée');
+select pg_temp.egal((select count(*) from artisans_publics) + (select count(*) from avis_publics), 2::bigint, 'numéro vérifié');
 reset role; update profils set bloque = true where id = '00000000-0000-0000-0000-0000000000c1'; set role authenticated;
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
 select pg_temp.egal((select count(*) from artisans_publics), 0::bigint, 'compte bloqué');
@@ -96,5 +100,6 @@ set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
 update artisans set metier = 'Peintre';
 select pg_temp.egal((select statut from artisans), 'en_attente', 'changer de métier relance la vérification');
 reset role;
+set request.jwt.claim.sub = '';
 truncate auth.users cascade;
 \echo Droits et score : OK

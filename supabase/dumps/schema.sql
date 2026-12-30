@@ -106,6 +106,28 @@ end $$;
 
 
 --
+-- Name: admin_code_numero(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.admin_code_numero(p_compte uuid) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v_code text; v_nom text;
+begin
+  perform public.exiger_admin();
+  select nom into v_nom from public.profils where id = p_compte and not bloque;
+  if v_nom is null then raise exception 'Compte introuvable ou bloqué'; end if;
+  if public.numero_ok(p_compte) then raise exception 'Ce numéro est déjà vérifié'; end if;
+  v_code := (('x' || substr(md5(gen_random_uuid()::text || gen_random_uuid()::text), 1, 8))::bit(32)::bigint % 900000 + 100000)::text;
+  insert into public.codes_numero values (p_compte, v_code, 0, now() + interval '24 hours')
+    on conflict (compte) do update set code = excluded.code, essais = 0, expire_le = excluded.expire_le;
+  perform public.noter_journal('Code WhatsApp créé', v_nom);
+  return v_code;
+end $$;
+
+
+--
 -- Name: admin_comptes(boolean); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -116,7 +138,8 @@ CREATE FUNCTION public.admin_comptes(p_exemples boolean DEFAULT false) RETURNS j
 begin
   perform public.exiger_admin();
   return (select coalesce(json_agg(x), '[]') from (
-    select p.id, p.nom, p.telephone, p.bloque, p.exemple, p.cree_le, u.email, u.phone_confirmed_at is not null as tel_verifie, a.metier as artisan,
+    select p.id, p.nom, p.telephone, p.bloque, p.exemple, p.cree_le, u.email, public.numero_ok(p.id) as tel_verifie, a.metier as artisan,
+      exists (select 1 from public.codes_numero c where c.compte = p.id and c.expire_le > now() and c.essais < 5) as code_envoye,
       exists (select 1 from public.administrateurs where user_id = p.id) as admin,
       (select count(*)::int from public.demandes where client_id = p.id) as demandes,
       (select count(*)::int from public.parrainages where parrain_id = p.id and valide_le is not null) as filleuls,
@@ -320,8 +343,10 @@ CREATE FUNCTION public.admin_whatsapp(p_actif boolean) RETURNS void
     AS $$
 begin
   perform public.exiger_admin();
-  update public.reglages set whatsapp = p_actif where seul;
-  perform public.noter_journal(case when p_actif then 'Vérification WhatsApp activée' else 'Vérification WhatsApp arrêtée' end, '');
+  -- À l'arrêt, les numéros déjà vérifiés par Supabase le restent.
+  if not p_actif then update public.profils set numero_verifie = true where not numero_verifie and public.numero_ok(id); end if;
+  update public.reglages set whatsapp = p_actif, whatsapp_depuis = case when p_actif then now() end where seul;
+  perform public.noter_journal(case when p_actif then 'Envoi automatique des codes activé' else 'Envoi automatique des codes arrêté' end, '');
 end $$;
 
 
@@ -388,8 +413,7 @@ CREATE FUNCTION public.compte_verifie() RETURNS boolean
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO ''
     AS $$
-  select (public.est_admin() or exists (select 1 from auth.users u where u.id = auth.uid() and (u.phone_confirmed_at is not null
-      or (u.email_confirmed_at is not null and not (select whatsapp from public.reglages)))))
+  select (public.est_admin() or public.numero_ok(auth.uid()))
     and not exists (select 1 from public.profils where id = auth.uid() and bloque);
 $$;
 
@@ -470,8 +494,9 @@ CREATE FUNCTION public.garder_numero_verifie() RETURNS trigger
     AS $$
 declare v_tel text;
 begin
-  select '+' || ltrim(phone, '+') into v_tel from auth.users where id = new.id and phone_confirmed_at is not null;
+  select '+' || ltrim(phone, '+') into v_tel from auth.users where id = new.id and nullif(phone, '') is not null;
   if v_tel is not null then new.telephone := v_tel; end if;
+  if tg_op = 'UPDATE' and new.telephone <> old.telephone then new.numero_verifie := false; end if;
   return new;
 end $$;
 
@@ -539,6 +564,19 @@ $$;
 
 
 --
+-- Name: numero_ok(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.numero_ok(p_compte uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select exists (select 1 from public.profils where id = p_compte and numero_verifie)
+    or exists (select 1 from auth.users u, public.reglages r where u.id = p_compte and r.whatsapp and u.phone_confirmed_at >= r.whatsapp_depuis);
+$$;
+
+
+--
 -- Name: refuser_compte_bloque(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -550,7 +588,7 @@ begin
   if exists (select 1 from public.profils where id = auth.uid() and bloque) then
     raise exception 'Votre compte est bloqué. Contactez Anam3ak';
   end if;
-  if auth.uid() is not null and (select whatsapp from public.reglages) and not public.compte_verifie() then
+  if auth.uid() is not null and not public.compte_verifie() then
     raise exception 'Vérifiez d''abord votre numéro WhatsApp';
   end if;
   return new;
@@ -676,6 +714,25 @@ begin
     motif = case when p_statut = 'refuse' then trim(coalesce(p_motif, '')) else '' end where id = p_artisan returning nom into v_nom;
   if v_nom is null then raise exception 'Artisan introuvable'; end if;
   perform public.noter_journal(case p_statut when 'valide' then 'Artisan mis en ligne' when 'refuse' then 'Artisan retiré ou refusé' else 'Artisan remis en vérification' end, v_nom);
+end $$;
+
+
+--
+-- Name: verifier_numero(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.verifier_numero(p_code text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v public.codes_numero;
+begin
+  update public.codes_numero set essais = essais + 1 where compte = auth.uid() returning * into v;
+  if v.compte is null or v.expire_le < now() or v.essais > 5 then return 'expire'; end if;
+  if v.code is distinct from trim(p_code) then return 'faux'; end if;
+  update public.profils set numero_verifie = true where id = auth.uid();
+  delete from public.codes_numero where compte = auth.uid();
+  return 'ok';
 end $$;
 
 
@@ -813,6 +870,18 @@ SELECT
 
 
 --
+-- Name: codes_numero; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.codes_numero (
+    compte uuid NOT NULL,
+    code text NOT NULL,
+    essais integer DEFAULT 0 NOT NULL,
+    expire_le timestamp with time zone NOT NULL
+);
+
+
+--
 -- Name: demandes; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -913,6 +982,7 @@ CREATE TABLE public.profils (
     code_parrainage text DEFAULT upper(substr(md5((gen_random_uuid())::text), 1, 7)) NOT NULL,
     classement_visible boolean DEFAULT false NOT NULL,
     bloque boolean DEFAULT false NOT NULL,
+    numero_verifie boolean DEFAULT false NOT NULL,
     CONSTRAINT profils_nom_check CHECK (((char_length(nom) >= 2) AND (char_length(nom) <= 60))),
     CONSTRAINT profils_telephone_check CHECK ((telephone ~ '^\+?[0-9]{9,15}$'::text))
 );
@@ -925,6 +995,7 @@ CREATE TABLE public.profils (
 CREATE TABLE public.reglages (
     seul boolean DEFAULT true NOT NULL,
     whatsapp boolean DEFAULT false NOT NULL,
+    whatsapp_depuis timestamp with time zone,
     CONSTRAINT reglages_seul_check CHECK (seul)
 );
 
@@ -951,6 +1022,14 @@ ALTER TABLE ONLY public.artisans
 
 ALTER TABLE ONLY public.artisans
     ADD CONSTRAINT artisans_user_id_key UNIQUE (user_id);
+
+
+--
+-- Name: codes_numero codes_numero_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.codes_numero
+    ADD CONSTRAINT codes_numero_pkey PRIMARY KEY (compte);
 
 
 --
@@ -1166,6 +1245,14 @@ ALTER TABLE ONLY public.artisans
 
 
 --
+-- Name: codes_numero codes_numero_compte_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.codes_numero
+    ADD CONSTRAINT codes_numero_compte_fkey FOREIGN KEY (compte) REFERENCES public.profils(id) ON DELETE CASCADE;
+
+
+--
 -- Name: demandes demandes_artisan_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1248,6 +1335,12 @@ ALTER TABLE public.administrateurs ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.artisans ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: codes_numero; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.codes_numero ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: artisans créer sa fiche artisan; Type: POLICY; Schema: public; Owner: -
@@ -1417,6 +1510,15 @@ GRANT ALL ON FUNCTION public.admin_avis(p_exemples boolean) TO authenticated;
 REVOKE ALL ON FUNCTION public.admin_bloquer(p_compte uuid, p_bloque boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.admin_bloquer(p_compte uuid, p_bloque boolean) TO service_role;
 GRANT ALL ON FUNCTION public.admin_bloquer(p_compte uuid, p_bloque boolean) TO authenticated;
+
+
+--
+-- Name: FUNCTION admin_code_numero(p_compte uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.admin_code_numero(p_compte uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.admin_code_numero(p_compte uuid) TO service_role;
+GRANT ALL ON FUNCTION public.admin_code_numero(p_compte uuid) TO authenticated;
 
 
 --
@@ -1653,6 +1755,14 @@ GRANT ALL ON FUNCTION public.noter_journal(p_action text, p_cible text) TO servi
 
 
 --
+-- Name: FUNCTION numero_ok(p_compte uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.numero_ok(p_compte uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.numero_ok(p_compte uuid) TO service_role;
+
+
+--
 -- Name: FUNCTION refuser_compte_bloque(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -1719,6 +1829,15 @@ GRANT ALL ON FUNCTION public.valider_parrainage_client() TO service_role;
 REVOKE ALL ON FUNCTION public.verifier_artisan(p_artisan uuid, p_statut text, p_identite boolean, p_metier boolean, p_references boolean, p_motif text) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.verifier_artisan(p_artisan uuid, p_statut text, p_identite boolean, p_metier boolean, p_references boolean, p_motif text) TO service_role;
 GRANT ALL ON FUNCTION public.verifier_artisan(p_artisan uuid, p_statut text, p_identite boolean, p_metier boolean, p_references boolean, p_motif text) TO authenticated;
+
+
+--
+-- Name: FUNCTION verifier_numero(p_code text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.verifier_numero(p_code text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.verifier_numero(p_code text) TO service_role;
+GRANT ALL ON FUNCTION public.verifier_numero(p_code text) TO authenticated;
 
 
 --
@@ -1822,6 +1941,13 @@ GRANT SELECT ON TABLE public.avis_publics TO authenticated;
 GRANT ALL ON TABLE public.classement_parrains TO service_role;
 GRANT SELECT ON TABLE public.classement_parrains TO anon;
 GRANT SELECT ON TABLE public.classement_parrains TO authenticated;
+
+
+--
+-- Name: TABLE codes_numero; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.codes_numero TO service_role;
 
 
 --

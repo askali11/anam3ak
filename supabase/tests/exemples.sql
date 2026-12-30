@@ -1,6 +1,7 @@
 set role anon;
 select pg_temp.egal((select sum(nombre) from apercu_annuaire()), 14::bigint, 'visiteur : 14 artisans comptés');
 reset role;
+update profils set numero_verifie = true;
 select set_config('request.jwt.claim.sub', (select id::text from auth.users limit 1), false) \g /dev/null
 set role authenticated;
 select pg_temp.egal((select count(*) from artisans_publics where exemple), 14::bigint, '14 artisans');

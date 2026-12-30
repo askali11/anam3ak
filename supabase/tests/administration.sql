@@ -86,5 +86,7 @@ select pg_temp.egal(json_array_length(admin_equipe()->'admins'), 1, 'un seul adm
 select pg_temp.egal(json_array_length(admin_equipe()->'journal'), 11, 'journal');
 select admin_supprimer_exemples();
 reset role;
+set request.jwt.claim.sub = '';
 truncate auth.users cascade; truncate journal; drop table t;
+drop trigger t_verifie on profils; drop function public.t_verifie();
 \echo Administration : OK

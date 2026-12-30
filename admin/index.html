@@ -15,14 +15,14 @@
 <header><a class="accueil" href="../" aria-label="Anam3ak, page d'accueil du site"><img src="../logo.svg" alt=""><b>Administration</b></a><a href="../">Voir le site</a><button id="sortir" type="button" class="lien" hidden>Se déconnecter</button></header>
 <main id="entree">
   <h1>Connexion</h1>
-  <p>Réservé aux administrateurs d'Anam3ak. Utilisez le même compte que sur le site.</p>
+  <p>Réservé aux administrateurs d'Anam3ak. Connectez-vous avec votre e-mail.</p>
   <form id="login">
     <label>E-mail<input id="l-email" type="email" autocomplete="username" required></label>
     <label>Mot de passe<input id="l-mdp" type="password" autocomplete="current-password" required></label>
     <p class="msg" id="l-msg" role="alert"></p>
     <button class="btn">Se connecter</button>
   </form>
-  <p><a href="../#compte">Créer un compte ou retrouver mon mot de passe</a></p>
+  <p><a href="../#compte">Retour au site</a></p>
 </main>
 <div id="app" hidden>
   <nav id="onglets" aria-label="Administration"></nav>
@@ -30,8 +30,8 @@
 </div>
 <dialog id="dlg" aria-labelledby="dt"></dialog>
 <div id="toast" role="status"></div>
-<script src="../api.js?v=4"></script>
+<script src="../api.js?v=5"></script>
 <script src="../quartiers.js?v=3"></script>
-<script src="admin.js?v=4"></script>
+<script src="admin.js?v=5"></script>
 </body>
 </html>

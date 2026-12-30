@@ -63,7 +63,7 @@ async function charger() {
 
 // ---------- Vues ----------
 const VUES = {accueil: ['Tableau de bord', vAccueil], artisans: ['Artisans', vArtisans, () => R.a_verifier], demandes: ['Demandes', vDemandes, () => R.sans_reponse],
-  avis: ['Avis', vAvis], comptes: ['Comptes', vComptes], reglages: ['Réglages', vReglages], journal: ['Journal', vJournal]};
+  avis: ['Avis', vAvis], comptes: ['Comptes', vComptes, () => attente().length], reglages: ['Réglages', vReglages], journal: ['Journal', vJournal]};
 function aller(o, filtre) { if (filtre) Object.assign(F[o], filtre); onglet = o; dessiner(); scrollTo(0, 0); $('vue').focus({preventScroll: true}); }
 function dessiner() {
   $('onglets').replaceChildren(...Object.entries(VUES).map(([k, [nom, , n]]) => {
@@ -90,7 +90,7 @@ function vAccueil() {
   const c = (n, t, o, f, feu) => o ? el('button', {type: 'button', className: feu && n ? 'feu' : '', onclick: () => aller(o, f)}, el('b', {textContent: n}), t) : el('div', {}, el('b', {textContent: n}), t);
   const vieilles = demandes.filter(d => !d.exemple && d.etape === 'artisan_choisi' && jours(d.cree_le) >= 2).length;
   return [el('h1', {textContent: 'Tableau de bord'}),
-    el('div', {className: 'chiffres'}, c(R.a_verifier, 'artisans à vérifier', 'artisans', {statut: 'en_attente'}, true), c(R.sans_reponse, 'demandes sans réponse', 'demandes', {etape: 'artisan_choisi'}, true),
+    el('div', {className: 'chiffres'}, c(attente().length, 'numéros à vérifier', 'comptes', {type: 'verifier'}, true), c(R.a_verifier, 'artisans à vérifier', 'artisans', {statut: 'en_attente'}, true), c(R.sans_reponse, 'demandes sans réponse', 'demandes', {etape: 'artisan_choisi'}, true),
       c(R.sans_artisan, 'clients qui cherchent', 'demandes', {etape: 'publiee'}), c(R.en_ligne, 'vrais artisans en ligne', 'artisans', {statut: 'valide'}),
       c(R.comptes, `comptes, dont ${R.comptes_7j} cette semaine`, 'comptes'), c(R.demandes, `demandes, dont ${R.demandes_7j} cette semaine`, 'demandes', {etape: ''})),
     vieilles > 0 && p(`${vieilles} demande${vieilles > 1 ? 's' : ''} sans réponse depuis plus de 2 jours. Appelez l'artisan, ou rouvrez la demande aux autres.`, 'vide'),
@@ -159,12 +159,24 @@ function vAvis() {
       'Aucun avis ici.')];
 }
 
+// Comptes dont le numéro WhatsApp reste à vérifier.
+const attente = () => comptes.filter(c => !c.exemple && !c.admin && !c.bloque && !c.tel_verifie);
+function envoyerCode(c) {
+  const z = el('div', {className: 'pile'});
+  fenetre('Vérifier le numéro de ' + c.nom, p(`Un code à 6 chiffres va être créé pour le ${c.telephone}. Envoyez-le depuis votre WhatsApp : la personne le tape sur le site, et son numéro est vérifié.`), z, p('', 'msg'),
+    el('div', {className: 'act'}, btn(c.code_envoye ? 'Créer un nouveau code' : 'Créer le code', async () => {
+      const code = await API.rpc('admin_code_numero', {p_compte: c.id});
+      z.replaceChildren(p('Code : ' + code), el('a', {className: 'btn', target: '_blank', rel: 'noopener', textContent: 'Envoyer sur WhatsApp',
+        href: `https://wa.me/${inter(c.telephone)}?text=${encodeURIComponent(`Bonjour ${c.nom}, votre code Anam3ak est ${code}. Tapez-le sur https://askali11.github.io/anam3ak/#compte dans les 24 heures. Ne le donnez à personne.`)}`}), p('Valable 24 heures, 5 essais au plus.', 'note'));
+      await charger();
+    }), fermer()));
+}
 function vComptes() {
-  return [el('h1', {textContent: 'Comptes'}), ...filtrable('comptes', [['type', [['client', 'Clients'], ['artisan', 'Artisans'], ['bloque', 'Bloqués']], 'Tous les comptes']],
-    f => comptes.filter(c => (!f.type || (f.type === 'bloque' ? c.bloque : f.type === 'artisan' ? c.artisan : !c.artisan)) && contient(f.q, c.nom, c.telephone, c.email)),
-    c => el('article', {className: 'item'}, el('div', {className: 'haut'}, el('h3', {textContent: c.nom}), c.exemple && tag('Exemple'), c.admin && tag('Administrateur', 'ok'), c.tel_verifie && tag('WhatsApp vérifié', 'ok'), c.artisan && tag(c.artisan), c.trophee && tag('Parrain ' + c.trophee), c.bloque && tag('Bloqué', 'ko')),
+  return [el('h1', {textContent: 'Comptes'}), ...filtrable('comptes', [['type', [['client', 'Clients'], ['artisan', 'Artisans'], ['verifier', 'Numéro à vérifier'], ['bloque', 'Bloqués']], 'Tous les comptes']],
+    f => comptes.filter(c => (!f.type || (f.type === 'bloque' ? c.bloque : f.type === 'verifier' ? attente().includes(c) : f.type === 'artisan' ? c.artisan : !c.artisan)) && contient(f.q, c.nom, c.telephone, c.email)),
+    c => el('article', {className: 'item'}, el('div', {className: 'haut'}, el('h3', {textContent: c.nom}), c.exemple && tag('Exemple'), c.admin && tag('Administrateur', 'ok'), c.tel_verifie ? tag('WhatsApp vérifié', 'ok') : !c.admin && !c.exemple && tag(c.code_envoye ? 'Code envoyé' : 'Numéro à vérifier', 'att'), c.artisan && tag(c.artisan), c.trophee && tag('Parrain ' + c.trophee), c.bloque && tag('Bloqué', 'ko')),
       el('p', {}, contact(c.email || 'Téléphone', c.telephone)), p(`Inscrit le ${date(c.cree_le)}. ${c.demandes} demande${c.demandes > 1 ? 's' : ''}, ${c.filleuls} filleul${c.filleuls > 1 ? 's' : ''} validé${c.filleuls > 1 ? 's' : ''}`, 'note'),
-      !c.admin && el('div', {className: 'act'}, c.bloque ? btn('Débloquer', () => agir('admin_bloquer', {p_compte: c.id, p_bloque: false}, c.artisan ? 'Compte débloqué. Remettez sa fiche en ligne dans Artisans' : 'Compte débloqué'), 'alt')
+      !c.admin && el('div', {className: 'act'}, attente().includes(c) && btn(c.code_envoye ? 'Renvoyer un code' : 'Envoyer le code', () => envoyerCode(c)), c.bloque ? btn('Débloquer', () => agir('admin_bloquer', {p_compte: c.id, p_bloque: false}, c.artisan ? 'Compte débloqué. Remettez sa fiche en ligne dans Artisans' : 'Compte débloqué'), 'alt')
         : btn('Bloquer', () => confirmer(`Bloquer ${c.nom} ?`, 'Cette personne ne pourra plus publier de demande, ni noter, ni changer sa fiche. Si c\'est un artisan, il est retiré du site.', 'Oui, bloquer', () => agir('admin_bloquer', {p_compte: c.id, p_bloque: true}, 'Compte bloqué')), 'non'))),
     'Aucun compte ici.')];
 }
@@ -173,9 +185,13 @@ function vReglages() {
   const s = paliers.map(x => el('input', {type: 'number', min: 1, max: 10000, value: x.seuil, required: true})), m = el('input', {type: 'email', placeholder: 'nom@exemple.com', autocomplete: 'off'});
   return [el('h1', {textContent: 'Réglages'}),
     el('section', {}, el('h2', {textContent: 'Mon mot de passe'}), btn('Changer mon mot de passe', changerMdp, 'alt')),
-    el('section', {className: 'bloc'}, el('h2', {textContent: 'Vérification par WhatsApp'}), p(whatsapp ? 'Activée : chaque nouvel inscrit doit taper le code à 6 chiffres reçu sur WhatsApp.' : 'Arrêtée : les nouveaux inscrits confirment leur e-mail.', 'note'),
-      el('div', {className: 'act'}, whatsapp ? btn('Arrêter', () => confirmer('Arrêter la vérification WhatsApp ?', 'Les nouveaux inscrits devront de nouveau confirmer leur e-mail.', 'Oui, arrêter', () => agir('admin_whatsapp', {p_actif: false}, 'Vérification WhatsApp arrêtée')), 'non')
-        : btn('Activer', () => confirmer('Activer la vérification WhatsApp ?', 'À faire seulement quand Meta et Supabase sont configurés : sinon, plus personne ne pourra s\'inscrire. Les comptes déjà créés par e-mail ne verront plus les artisans, sauf les administrateurs.', 'Oui, activer', () => agir('admin_whatsapp', {p_actif: true}, 'Vérification WhatsApp activée')), 'alt'))),
+    el('section', {className: 'bloc'}, el('h2', {textContent: 'Envoi des codes WhatsApp'}), p(whatsapp ? 'Automatique : le code part tout seul avec le compte Meta.' : 'À la main : vous envoyez chaque code depuis votre WhatsApp, dans Comptes.', 'note'),
+      el('div', {className: 'act'}, whatsapp ? btn('Revenir à l\'envoi à la main', () => confirmer('Revenir à l\'envoi à la main ?', 'Les numéros déjà vérifiés le restent. Dans Supabase, désactivez aussi la confirmation des téléphones.', 'Oui, revenir', () => agir('admin_whatsapp', {p_actif: false}, 'Envoi à la main')), 'non')
+        : btn('Passer à l\'envoi automatique', async () => {
+          const s = await API.reglagesAuth();
+          if (!s.external?.phone || s.phone_autoconfirm) throw new Error('Pas encore possible : il faut d\'abord le compte Meta et la confirmation des téléphones dans Supabase.');
+          confirmer('Passer à l\'envoi automatique ?', 'À faire seulement quand un vrai code est déjà arrivé sur un téléphone : sinon, plus personne ne pourra s\'inscrire.', 'Oui, activer', () => agir('admin_whatsapp', {p_actif: true}, 'Envoi automatique activé'));
+        }, 'alt'))),
     el('section', {className: 'bloc'}, el('h2', {textContent: 'Trophées de parrainage'}), p('Nombre de filleuls validés pour gagner chaque trophée.', 'note'), el('div', {className: 'deux'}, paliers.map((x, i) => champ(x.trophee, s[i]))),
       el('div', {className: 'act'}, btn('Enregistrer les trophées', () => { if (s.every(i => i.reportValidity())) return agir('admin_paliers', {p_bronze: +s[0].value, p_argent: +s[1].value, p_or: +s[2].value, p_diamant: +s[3].value}, 'Trophées enregistrés'); }))),
     el('section', {className: 'bloc'}, el('h2', {textContent: 'Administrateurs'}), p('Un administrateur voit les téléphones de tout le monde. Donnez cet accès à très peu de personnes.', 'note'),

@@ -17,21 +17,21 @@ const API = (() => {
   }
 
   const MESSAGES = {
-    invalid_credentials: 'E-mail ou mot de passe incorrect',
+    invalid_credentials: 'Identifiant ou mot de passe incorrect',
     email_not_confirmed: 'Confirmez d\'abord votre adresse avec le lien reçu par e-mail',
-    user_already_exists: 'Un compte existe déjà avec cet e-mail',
+    user_already_exists: 'Un compte existe déjà avec ce numéro. Connectez-vous',
     weak_password: 'Mot de passe trop faible : au moins 8 caractères, difficile à deviner',
     email_address_invalid: 'Cette adresse e-mail n\'est pas acceptée',
     email_address_not_authorized: 'L\'inscription n\'est pas encore ouverte à cette adresse',
     over_email_send_rate_limit: 'Trop d\'e-mails envoyés. Réessayez dans une heure',
     signup_disabled: 'Les inscriptions sont fermées pour le moment',
     phone_not_confirmed: 'Votre numéro n\'est pas encore vérifié. Demandez un nouveau code',
-    phone_exists: 'Un compte existe déjà avec ce numéro',
+    phone_exists: 'Un compte existe déjà avec ce numéro. Connectez-vous',
     otp_expired: 'Ce code est faux ou n\'est plus valable',
     otp_disabled: 'Aucun compte avec ce numéro',
     over_sms_send_rate_limit: 'Attendez une minute avant de demander un autre code',
     sms_send_failed: 'Le code n\'a pas pu être envoyé. Réessayez dans quelques minutes',
-    phone_provider_disabled: 'L\'inscription par WhatsApp n\'est pas encore ouverte',
+    phone_provider_disabled: 'Les inscriptions ouvrent bientôt. Revenez un peu plus tard',
     unexpected_failure: 'Le service ne répond pas. Réessayez dans quelques minutes',
     hook_timeout: 'Le code n\'a pas pu être envoyé. Réessayez dans quelques minutes',
     hook_timeout_after_retry: 'Le code n\'a pas pu être envoyé. Réessayez dans quelques minutes',
@@ -79,10 +79,8 @@ const API = (() => {
     envoyerCode: (phone, nouveau) => nouveau ? appel('/auth/v1/resend', {method: 'POST', body: {type: 'sms', phone}})
       : appel('/auth/v1/otp', {method: 'POST', body: {phone, create_user: false, channel: 'sms'}}),
     verifierCode: (phone, token) => appel('/auth/v1/verify', {method: 'POST', body: {type: 'sms', phone, token}}).then(garde),
-    // Renvoie la session, ou null si l'adresse doit d'abord être confirmée.
-    inscription: (email, password, data) => appel('/auth/v1/signup?redirect_to=' + encodeURIComponent(RETOUR),
-      {method: 'POST', body: {email, password, data}}).then(garde),
     oubli: email => appel('/auth/v1/recover?redirect_to=' + encodeURIComponent(RETOUR), {method: 'POST', body: {email}}),
+    reglagesAuth: () => appel('/auth/v1/settings'),
     motDePasse: async password => appel('/auth/v1/user', {method: 'PUT', body: {password}, token: await jeton()}),
     async deconnexion() {
       const t = await jeton().catch(() => null); garde(null);

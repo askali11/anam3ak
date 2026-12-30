@@ -20,10 +20,13 @@ http.createServer(async (req, res) => {
   const session = c => ({access_token: c.id, refresh_token: c.id, expires_in: 3600, user: {id: c.id, email: c.email, phone: c.phone?.slice(1), phone_confirmed_at: c.verifie, user_metadata: c.data}});
   try {
     if (p === '/auth/v1/signup' && body.phone) {
-      let c = comptes.get(body.phone); if (c?.verifie) return dit(200, {id: 'x'});
+      let c = comptes.get(body.phone); if (c?.verifie) return process.env.CODES ? dit(200, {id: 'x'}) : dit(422, {error_code: 'user_already_exists'});
       if (!c) { c = {id: require('crypto').randomUUID()}; await psql(`insert into auth.users (id, phone, email_confirmed_at) values (${q(c.id)}, ${q(body.phone.slice(1))}, null)`); }
-      Object.assign(c, body); comptes.set(body.phone, c); donnerCode(c); return dit(200, {id: c.id});
+      Object.assign(c, body); comptes.set(body.phone, c); 
+      if (process.env.CODES) { donnerCode(c); return dit(200, {id: c.id}); }
+      c.verifie = new Date().toISOString(); await psql(`update auth.users set phone_confirmed_at = now() where id = ${q(c.id)}`); return dit(200, session(c));
     }
+    if (p === '/auth/v1/settings') return dit(200, {external: {phone: true}, phone_autoconfirm: !process.env.CODES});
     if (p === '/auth/v1/resend' || p === '/auth/v1/otp') { const c = comptes.get(body.phone); if (!c) return dit(422, {error_code: 'otp_disabled'}); donnerCode(c); return dit(200, {}); }
     if (p === '/auth/v1/verify') {
       const c = comptes.get(body.phone); if (!c?.code || c.code !== body.token) return dit(403, {error_code: 'otp_expired'});
