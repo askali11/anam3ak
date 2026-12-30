@@ -27,6 +27,7 @@ http.createServer(async (req, res) => {
       const c = body.refresh_token ? [...comptes.values()].find(x => x.id === body.refresh_token) : comptes.get(body.email);
       return c && (body.refresh_token || c.password === body.password) ? dit(200, session(c)) : dit(400, {error_code: 'invalid_credentials'});
     }
+    if (p === '/auth/v1/user' && req.method === 'PUT') { const c = [...comptes.values()].find(x => x.id === u); c.password = body.password; return dit(200, {id: c.id}); }
     if (p === '/auth/v1/logout') return dit(204);
     if (p.startsWith('/rest/v1/rpc/')) {
       const f = p.split('/').pop(), args = Object.entries(body).map(([k, v]) => `${id(k)} => ${q(v)}`).join(', ');

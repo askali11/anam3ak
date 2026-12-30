@@ -171,6 +171,7 @@ function vComptes() {
 function vReglages() {
   const s = paliers.map(x => el('input', {type: 'number', min: 1, max: 10000, value: x.seuil, required: true})), m = el('input', {type: 'email', placeholder: 'nom@exemple.com', autocomplete: 'off'});
   return [el('h1', {textContent: 'Réglages'}),
+    el('section', {}, el('h2', {textContent: 'Mon mot de passe'}), btn('Changer mon mot de passe', changerMdp, 'alt')),
     el('section', {className: 'bloc'}, el('h2', {textContent: 'Trophées de parrainage'}), p('Nombre de filleuls validés pour gagner chaque trophée.', 'note'), el('div', {className: 'deux'}, paliers.map((x, i) => champ(x.trophee, s[i]))),
       el('div', {className: 'act'}, btn('Enregistrer les trophées', () => { if (s.every(i => i.reportValidity())) return agir('admin_paliers', {p_bronze: +s[0].value, p_argent: +s[1].value, p_or: +s[2].value, p_diamant: +s[3].value}, 'Trophées enregistrés'); }))),
     el('section', {className: 'bloc'}, el('h2', {textContent: 'Administrateurs'}), p('Un administrateur voit les téléphones de tout le monde. Donnez cet accès à très peu de personnes.', 'note'),
@@ -179,6 +180,20 @@ function vReglages() {
       el('div', {className: 'act'}, btn('Ajouter un administrateur', () => { const e = m.value.trim(); if (!e || !m.reportValidity()) throw new Error('Écrivez son e-mail.'); confirmer(`Donner l'accès à ${e} ?`, 'Cette personne pourra tout voir et tout modifier dans l\'administration.', 'Oui, donner l\'accès', () => agir('admin_ajouter_admin', {p_email: e}, 'Administrateur ajouté')); }, 'alt'))),
     el('section', {className: 'bloc'}, el('h2', {textContent: 'Données d\'exemple'}), R.exemples ? p(`${R.exemples} artisans inventés sont encore visibles sur le site. À supprimer avant l'ouverture au public.`) : p('Il n\'y a plus de données d\'exemple.', 'note'),
       R.exemples > 0 && el('div', {className: 'act'}, btn('Supprimer toutes les données d\'exemple', () => confirmer('Supprimer toutes les données d\'exemple ?', 'Les artisans, clients, demandes et avis inventés seront effacés pour toujours. Les vrais comptes ne changent pas.', 'Tout supprimer', async () => { exemples = false; await agir('admin_supprimer_exemples', {}, 'Exemples supprimés'); }, 'SUPPRIMER'), 'non')))];
+}
+
+// L'ancien mot de passe est redemandé : une session laissée ouverte ne suffit pas pour prendre le compte.
+function changerMdp() {
+  const c = a => el('input', {type: 'password', autocomplete: a}), ancien = c('current-password'), neuf = c('new-password'), encore = c('new-password');
+  fenetre('Changer mon mot de passe', p('Compte : ' + API.user.email, 'note'), champ('Mot de passe actuel', ancien),
+    champ('Nouveau mot de passe', neuf, 'Au moins 12 caractères. Trois ou quatre mots sans rapport entre eux sont faciles à retenir.'), champ('Répétez le nouveau mot de passe', encore), p('', 'msg'),
+    el('div', {className: 'act'}, btn('Changer le mot de passe', async () => {
+      if (neuf.value.length < 12) throw new Error('Le nouveau mot de passe doit avoir au moins 12 caractères.');
+      if (neuf.value !== encore.value) throw new Error('Les deux nouveaux mots de passe sont différents.');
+      if (neuf.value === ancien.value) throw new Error('Choisissez un mot de passe différent de l\'ancien.');
+      await API.connexion(API.user.email, ancien.value).catch(e => { throw e.status === 400 ? new Error('Le mot de passe actuel est incorrect.') : e; });
+      await API.motDePasse(neuf.value); dlg.close(); dlg.replaceChildren(); toast('Mot de passe changé');
+    }), fermer()));
 }
 
 function vJournal() {
