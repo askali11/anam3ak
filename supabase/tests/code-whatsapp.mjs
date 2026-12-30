@@ -1,0 +1,31 @@
+// Teste la fonction d'envoi sans Meta ni Supabase : node --experimental-strip-types supabase/tests/code-whatsapp.mjs
+import {createHmac} from 'node:crypto';
+const secret = Buffer.from('un secret pour les tests').toString('base64');
+const env = {SEND_SMS_HOOK_SECRET: 'v1,whsec_' + secret, WHATSAPP_TOKEN: 'jeton', WHATSAPP_PHONE_ID: '123'};
+let servir, envois = [], meta = () => new Response('{}');
+globalThis.Deno = {env: {get: n => env[n]}, serve: f => { servir = f; }};
+globalThis.fetch = async (url, o) => { envois.push({url, corps: JSON.parse(o.body), jeton: o.headers.Authorization}); return meta(); };
+const journal = []; console.error = (...a) => journal.push(a.join(' '));
+await import('../functions/code-whatsapp/index.ts');
+const appel = (corps, {date = Math.floor(Date.now() / 1000), cle = secret, signe} = {}) => {
+  const t = JSON.stringify(corps), s = signe ?? 'v1,' + createHmac('sha256', Buffer.from(cle, 'base64')).update(`m1.${date}.${t}`).digest('base64');
+  return servir(new Request('http://x', {method: 'POST', body: t, headers: {'webhook-id': 'm1', 'webhook-timestamp': String(date), 'webhook-signature': s}}));
+};
+const egal = (a, b, m) => { if (JSON.stringify(a) !== JSON.stringify(b)) { console.log('ÉCHEC', m, a, b); process.exit(1); } };
+const bon = {user: {phone: '212612345678'}, sms: {otp: '482715'}};
+egal((await appel(bon)).status, 200, 'envoi');
+egal([envois[0].url, envois[0].corps.to, envois[0].jeton], ['https://graph.facebook.com/v23.0/123/messages', '212612345678', 'Bearer jeton'], 'adresse');
+egal(envois[0].corps.template.components.map(c => c.parameters[0].text), ['482715', '482715'], 'code dans le texte et le bouton');
+egal((await appel(bon, {cle: Buffer.from('autre').toString('base64')})).status, 401, 'mauvais secret');
+egal((await appel(bon, {signe: 'v1,%%%'})).status, 401, 'signature mal formée');
+egal((await appel(bon, {date: 1000})).status, 401, 'message ancien');
+egal((await servir(new Request('http://x', {method: 'POST', body: '{}'}))).status, 401, 'sans signature');
+egal((await servir(new Request('http://x'))).status, 405, 'GET');
+egal((await appel({user: {phone: '2126'}, sms: {otp: '482715'}})).status, 400, 'numéro incorrect');
+egal(envois.length, 1, 'aucun envoi refusé ne part');
+meta = () => new Response(JSON.stringify({error: {code: 131026, type: 'x', message: 'to 212612345678'}}), {status: 400});
+egal((await appel(bon)).status, 500, 'refus de Meta');
+egal(/212612345678|482715/.test(journal.join()), false, 'ni numéro ni code dans le journal');
+delete env.WHATSAPP_TOKEN; egal((await appel(bon)).status, 500, 'pas configuré');
+delete env.SEND_SMS_HOOK_SECRET; egal((await appel(bon)).status, 401, 'sans secret, tout est refusé');
+console.log('Envoi du code WhatsApp : OK');

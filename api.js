@@ -25,6 +25,16 @@ const API = (() => {
     email_address_not_authorized: 'L\'inscription n\'est pas encore ouverte à cette adresse',
     over_email_send_rate_limit: 'Trop d\'e-mails envoyés. Réessayez dans une heure',
     signup_disabled: 'Les inscriptions sont fermées pour le moment',
+    phone_not_confirmed: 'Votre numéro n\'est pas encore vérifié. Demandez un nouveau code',
+    phone_exists: 'Un compte existe déjà avec ce numéro',
+    otp_expired: 'Ce code est faux ou n\'est plus valable',
+    otp_disabled: 'Aucun compte avec ce numéro',
+    over_sms_send_rate_limit: 'Attendez une minute avant de demander un autre code',
+    sms_send_failed: 'Le code n\'a pas pu être envoyé. Réessayez dans quelques minutes',
+    phone_provider_disabled: 'L\'inscription par WhatsApp n\'est pas encore ouverte',
+    unexpected_failure: 'Le service ne répond pas. Réessayez dans quelques minutes',
+    hook_timeout: 'Le code n\'a pas pu être envoyé. Réessayez dans quelques minutes',
+    hook_timeout_after_retry: 'Le code n\'a pas pu être envoyé. Réessayez dans quelques minutes',
     same_password: 'Choisissez un mot de passe différent de l\'ancien'
   };
 
@@ -39,7 +49,7 @@ const API = (() => {
     try { j = t ? JSON.parse(t) : null; } catch {}
     if (!r.ok) {
       const e = new Error(MESSAGES[j?.error_code] || j?.message || j?.msg || 'Une erreur est survenue. Réessayez');
-      e.status = r.status; throw e;
+      e.status = r.status; e.code = j?.error_code; throw e;
     }
     return j;
   }
@@ -62,7 +72,13 @@ const API = (() => {
     modifier: (filtre, champs) => rest(filtre, {method: 'PATCH', body: champs}),
     supprimer: filtre => rest(filtre, {method: 'DELETE'}),
     rpc: (nom, args = {}) => rest('rpc/' + nom, {method: 'POST', body: args}),
-    connexion: (email, password) => appel('/auth/v1/token?grant_type=password', {method: 'POST', body: {email, password}}).then(garde),
+    // L'identifiant est un e-mail, ou un numéro au format international.
+    connexion: (qui, password) => appel('/auth/v1/token?grant_type=password', {method: 'POST', body: {[qui.includes('@') ? 'email' : 'phone']: qui, password}}).then(garde),
+    // Le code à 6 chiffres est créé et comparé par Supabase : le site ne le connaît jamais.
+    inscriptionTel: (phone, password, data) => appel('/auth/v1/signup', {method: 'POST', body: {phone, password, data, channel: 'sms'}}).then(garde),
+    envoyerCode: (phone, nouveau) => nouveau ? appel('/auth/v1/resend', {method: 'POST', body: {type: 'sms', phone}})
+      : appel('/auth/v1/otp', {method: 'POST', body: {phone, create_user: false, channel: 'sms'}}),
+    verifierCode: (phone, token) => appel('/auth/v1/verify', {method: 'POST', body: {type: 'sms', phone, token}}).then(garde),
     // Renvoie la session, ou null si l'adresse doit d'abord être confirmée.
     inscription: (email, password, data) => appel('/auth/v1/signup?redirect_to=' + encodeURIComponent(RETOUR),
       {method: 'POST', body: {email, password, data}}).then(garde),

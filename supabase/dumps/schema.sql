@@ -116,7 +116,7 @@ CREATE FUNCTION public.admin_comptes(p_exemples boolean DEFAULT false) RETURNS j
 begin
   perform public.exiger_admin();
   return (select coalesce(json_agg(x), '[]') from (
-    select p.id, p.nom, p.telephone, p.bloque, p.exemple, p.cree_le, u.email, a.metier as artisan,
+    select p.id, p.nom, p.telephone, p.bloque, p.exemple, p.cree_le, u.email, u.phone_confirmed_at is not null as tel_verifie, a.metier as artisan,
       exists (select 1 from public.administrateurs where user_id = p.id) as admin,
       (select count(*)::int from public.demandes where client_id = p.id) as demandes,
       (select count(*)::int from public.parrainages where parrain_id = p.id and valide_le is not null) as filleuls,
@@ -311,6 +311,21 @@ end $$;
 
 
 --
+-- Name: admin_whatsapp(boolean); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.admin_whatsapp(p_actif boolean) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  perform public.exiger_admin();
+  update public.reglages set whatsapp = p_actif where seul;
+  perform public.noter_journal(case when p_actif then 'Vérification WhatsApp activée' else 'Vérification WhatsApp arrêtée' end, '');
+end $$;
+
+
+--
 -- Name: ajouter_parrain(text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -373,7 +388,8 @@ CREATE FUNCTION public.compte_verifie() RETURNS boolean
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO ''
     AS $$
-  select exists (select 1 from auth.users where id = auth.uid() and email_confirmed_at is not null)
+  select (public.est_admin() or exists (select 1 from auth.users u where u.id = auth.uid() and (u.phone_confirmed_at is not null
+      or (u.email_confirmed_at is not null and not (select whatsapp from public.reglages)))))
     and not exists (select 1 from public.profils where id = auth.uid() and bloque);
 $$;
 
@@ -441,6 +457,22 @@ CREATE FUNCTION public.exiger_admin() RETURNS void
     AS $$
 begin
   if not public.est_admin() then raise exception 'Réservé aux administrateurs'; end if;
+end $$;
+
+
+--
+-- Name: garder_numero_verifie(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.garder_numero_verifie() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v_tel text;
+begin
+  select '+' || ltrim(phone, '+') into v_tel from auth.users where id = new.id and phone_confirmed_at is not null;
+  if v_tel is not null then new.telephone := v_tel; end if;
+  return new;
 end $$;
 
 
@@ -517,6 +549,9 @@ CREATE FUNCTION public.refuser_compte_bloque() RETURNS trigger
 begin
   if exists (select 1 from public.profils where id = auth.uid() and bloque) then
     raise exception 'Votre compte est bloqué. Contactez Anam3ak';
+  end if;
+  if auth.uid() is not null and (select whatsapp from public.reglages) and not public.compte_verifie() then
+    raise exception 'Vérifiez d''abord votre numéro WhatsApp';
   end if;
   return new;
 end $$;
@@ -884,6 +919,17 @@ CREATE TABLE public.profils (
 
 
 --
+-- Name: reglages; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.reglages (
+    seul boolean DEFAULT true NOT NULL,
+    whatsapp boolean DEFAULT false NOT NULL,
+    CONSTRAINT reglages_seul_check CHECK (seul)
+);
+
+
+--
 -- Name: administrateurs administrateurs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -988,6 +1034,14 @@ ALTER TABLE ONLY public.profils
 
 
 --
+-- Name: reglages reglages_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reglages
+    ADD CONSTRAINT reglages_pkey PRIMARY KEY (seul);
+
+
+--
 -- Name: artisans_recherche; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1086,6 +1140,13 @@ CREATE TRIGGER notes_bloque BEFORE INSERT ON public.notes FOR EACH ROW EXECUTE F
 --
 
 CREATE TRIGGER notes_parrainage AFTER INSERT ON public.notes FOR EACH ROW EXECUTE FUNCTION public.valider_parrainage_client();
+
+
+--
+-- Name: profils profils_numero; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER profils_numero BEFORE INSERT OR UPDATE OF telephone ON public.profils FOR EACH ROW EXECUTE FUNCTION public.garder_numero_verifie();
 
 
 --
@@ -1229,6 +1290,13 @@ CREATE POLICY "lire les paliers" ON public.paliers FOR SELECT TO anon, authentic
 
 
 --
+-- Name: reglages lire les réglages; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "lire les réglages" ON public.reglages FOR SELECT TO anon, authenticated USING (true);
+
+
+--
 -- Name: artisans lire sa fiche artisan; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -1292,6 +1360,12 @@ ALTER TABLE public.profils ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "publier une demande" ON public.demandes FOR INSERT TO authenticated WITH CHECK ((client_id = ( SELECT auth.uid() AS uid)));
 
+
+--
+-- Name: reglages; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.reglages ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: demandes supprimer une demande non attribuée; Type: POLICY; Schema: public; Owner: -
@@ -1445,6 +1519,15 @@ GRANT ALL ON FUNCTION public.admin_supprimer_exemples() TO authenticated;
 
 
 --
+-- Name: FUNCTION admin_whatsapp(p_actif boolean); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.admin_whatsapp(p_actif boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.admin_whatsapp(p_actif boolean) TO service_role;
+GRANT ALL ON FUNCTION public.admin_whatsapp(p_actif boolean) TO authenticated;
+
+
+--
 -- Name: FUNCTION ajouter_parrain(p_code text); Type: ACL; Schema: public; Owner: -
 --
 
@@ -1523,6 +1606,14 @@ GRANT ALL ON FUNCTION public.est_mon_profil_artisan(p_artisan uuid) TO authentic
 
 REVOKE ALL ON FUNCTION public.exiger_admin() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.exiger_admin() TO service_role;
+
+
+--
+-- Name: FUNCTION garder_numero_verifie(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.garder_numero_verifie() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.garder_numero_verifie() TO service_role;
 
 
 --
@@ -1847,6 +1938,15 @@ GRANT INSERT(telephone),UPDATE(telephone) ON TABLE public.profils TO authenticat
 --
 
 GRANT UPDATE(classement_visible) ON TABLE public.profils TO authenticated;
+
+
+--
+-- Name: TABLE reglages; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.reglages TO service_role;
+GRANT SELECT ON TABLE public.reglages TO anon;
+GRANT SELECT ON TABLE public.reglages TO authenticated;
 
 
 --

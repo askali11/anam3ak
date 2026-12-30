@@ -8,6 +8,7 @@ Application web pour chercher et qualifier les artisans au Maroc.
 - Score de confiance sur 100 : 40 points de vérifications, 60 points de notes clients
 - Comptes clients et artisans, demandes de travaux, accord de l'artisan, puis note après chantier
 - Fiches et avis des artisans réservés aux comptes confirmés ; un visiteur ne voit que le nombre d'artisans
+- Vérification du numéro par un code à 6 chiffres sur WhatsApp, à activer dans l'administration
 - Administration sur `/admin/` : artisans, demandes, avis, comptes, trophées, administrateurs, journal
 - Parrainage avec trophées : Bronze (1 filleul validé), Argent (3), Or (10), Diamant (25)
 
@@ -48,3 +49,14 @@ Après avoir créé son compte sur le site, ajouter le premier administrateur da
 ```sql
 insert into public.administrateurs select id from auth.users where email = 'VOTRE_EMAIL';
 ```
+
+## Code WhatsApp
+
+Supabase Auth crée et compare le code. La fonction `supabase/functions/code-whatsapp` l'envoie par l'API officielle de Meta.
+
+1. Meta : une application avec WhatsApp, un numéro, un jeton permanent et un modèle « authentification » nommé `code_anam3ak`, en français, avec bouton « copier le code »
+2. Supabase, Edge Functions > Secrets : `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `SEND_SMS_HOOK_SECRET`
+3. Supabase, Authentication : activer la connexion par téléphone et le « Send SMS hook » vers la fonction, avec un code de 6 chiffres
+4. Administration, Réglages : activer la vérification par WhatsApp
+
+Ces clés ne vont jamais dans ce dépôt. Test : `node --experimental-strip-types supabase/tests/code-whatsapp.mjs`

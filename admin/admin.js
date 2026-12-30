@@ -7,7 +7,7 @@ const METIERS = ['Plombier', 'Électricien', 'Peintre', 'Menuisier', 'Maçon', '
 const VILLES = ['Agadir', 'Casablanca', 'Fès', 'Marrakech', 'Meknès', 'Oujda', 'Rabat', 'Tanger', 'Témara'];
 const STATUTS = {en_attente: ['À vérifier', 'att'], valide: ['En ligne', 'ok'], refuse: ['Hors ligne', 'ko']};
 const ETAPES = {publiee: 'Cherche un artisan', artisan_choisi: 'Attend la réponse', acceptee: 'En cours', terminee: 'À noter', notee: 'Notée'};
-let R = {}, artisans = [], demandes = [], avis = [], comptes = [], equipe = {admins: [], journal: []}, paliers = [];
+let whatsapp = false, R = {}, artisans = [], demandes = [], avis = [], comptes = [], equipe = {admins: [], journal: []}, paliers = [];
 let onglet = 'accueil', exemples = false;
 const F = {artisans: {q: '', statut: '', ville: '', metier: ''}, demandes: {q: '', etape: ''}, avis: {q: '', vu: ''}, comptes: {q: '', type: ''}};
 
@@ -54,6 +54,7 @@ const agir = async (nom, args, message) => { await API.rpc(nom, args); if (dlg.o
 
 // ---------- Chargement ----------
 async function charger() {
+  whatsapp = (await API.lire('reglages?select=whatsapp'))[0]?.whatsapp === true;
   [R, artisans, demandes, avis, comptes, equipe, paliers] = await Promise.all([API.rpc('admin_resume'), API.rpc('admin_artisans'),
     API.rpc('admin_demandes', {p_exemples: exemples}), API.rpc('admin_avis', {p_exemples: exemples}), API.rpc('admin_comptes', {p_exemples: exemples}),
     API.rpc('admin_equipe'), API.lire('paliers?select=*&order=rang.asc')]);
@@ -161,8 +162,8 @@ function vAvis() {
 function vComptes() {
   return [el('h1', {textContent: 'Comptes'}), ...filtrable('comptes', [['type', [['client', 'Clients'], ['artisan', 'Artisans'], ['bloque', 'Bloqués']], 'Tous les comptes']],
     f => comptes.filter(c => (!f.type || (f.type === 'bloque' ? c.bloque : f.type === 'artisan' ? c.artisan : !c.artisan)) && contient(f.q, c.nom, c.telephone, c.email)),
-    c => el('article', {className: 'item'}, el('div', {className: 'haut'}, el('h3', {textContent: c.nom}), c.exemple && tag('Exemple'), c.admin && tag('Administrateur', 'ok'), c.artisan && tag(c.artisan), c.trophee && tag('Parrain ' + c.trophee), c.bloque && tag('Bloqué', 'ko')),
-      el('p', {}, contact(c.email, c.telephone)), p(`Inscrit le ${date(c.cree_le)}. ${c.demandes} demande${c.demandes > 1 ? 's' : ''}, ${c.filleuls} filleul${c.filleuls > 1 ? 's' : ''} validé${c.filleuls > 1 ? 's' : ''}`, 'note'),
+    c => el('article', {className: 'item'}, el('div', {className: 'haut'}, el('h3', {textContent: c.nom}), c.exemple && tag('Exemple'), c.admin && tag('Administrateur', 'ok'), c.tel_verifie && tag('WhatsApp vérifié', 'ok'), c.artisan && tag(c.artisan), c.trophee && tag('Parrain ' + c.trophee), c.bloque && tag('Bloqué', 'ko')),
+      el('p', {}, contact(c.email || 'Téléphone', c.telephone)), p(`Inscrit le ${date(c.cree_le)}. ${c.demandes} demande${c.demandes > 1 ? 's' : ''}, ${c.filleuls} filleul${c.filleuls > 1 ? 's' : ''} validé${c.filleuls > 1 ? 's' : ''}`, 'note'),
       !c.admin && el('div', {className: 'act'}, c.bloque ? btn('Débloquer', () => agir('admin_bloquer', {p_compte: c.id, p_bloque: false}, c.artisan ? 'Compte débloqué. Remettez sa fiche en ligne dans Artisans' : 'Compte débloqué'), 'alt')
         : btn('Bloquer', () => confirmer(`Bloquer ${c.nom} ?`, 'Cette personne ne pourra plus publier de demande, ni noter, ni changer sa fiche. Si c\'est un artisan, il est retiré du site.', 'Oui, bloquer', () => agir('admin_bloquer', {p_compte: c.id, p_bloque: true}, 'Compte bloqué')), 'non'))),
     'Aucun compte ici.')];
@@ -172,6 +173,9 @@ function vReglages() {
   const s = paliers.map(x => el('input', {type: 'number', min: 1, max: 10000, value: x.seuil, required: true})), m = el('input', {type: 'email', placeholder: 'nom@exemple.com', autocomplete: 'off'});
   return [el('h1', {textContent: 'Réglages'}),
     el('section', {}, el('h2', {textContent: 'Mon mot de passe'}), btn('Changer mon mot de passe', changerMdp, 'alt')),
+    el('section', {className: 'bloc'}, el('h2', {textContent: 'Vérification par WhatsApp'}), p(whatsapp ? 'Activée : chaque nouvel inscrit doit taper le code à 6 chiffres reçu sur WhatsApp.' : 'Arrêtée : les nouveaux inscrits confirment leur e-mail.', 'note'),
+      el('div', {className: 'act'}, whatsapp ? btn('Arrêter', () => confirmer('Arrêter la vérification WhatsApp ?', 'Les nouveaux inscrits devront de nouveau confirmer leur e-mail.', 'Oui, arrêter', () => agir('admin_whatsapp', {p_actif: false}, 'Vérification WhatsApp arrêtée')), 'non')
+        : btn('Activer', () => confirmer('Activer la vérification WhatsApp ?', 'À faire seulement quand Meta et Supabase sont configurés : sinon, plus personne ne pourra s\'inscrire. Les comptes déjà créés par e-mail ne verront plus les artisans, sauf les administrateurs.', 'Oui, activer', () => agir('admin_whatsapp', {p_actif: true}, 'Vérification WhatsApp activée')), 'alt'))),
     el('section', {className: 'bloc'}, el('h2', {textContent: 'Trophées de parrainage'}), p('Nombre de filleuls validés pour gagner chaque trophée.', 'note'), el('div', {className: 'deux'}, paliers.map((x, i) => champ(x.trophee, s[i]))),
       el('div', {className: 'act'}, btn('Enregistrer les trophées', () => { if (s.every(i => i.reportValidity())) return agir('admin_paliers', {p_bronze: +s[0].value, p_argent: +s[1].value, p_or: +s[2].value, p_diamant: +s[3].value}, 'Trophées enregistrés'); }))),
     el('section', {className: 'bloc'}, el('h2', {textContent: 'Administrateurs'}), p('Un administrateur voit les téléphones de tout le monde. Donnez cet accès à très peu de personnes.', 'note'),
@@ -191,7 +195,7 @@ function changerMdp() {
       if (neuf.value.length < 12) throw new Error('Le nouveau mot de passe doit avoir au moins 12 caractères.');
       if (neuf.value !== encore.value) throw new Error('Les deux nouveaux mots de passe sont différents.');
       if (neuf.value === ancien.value) throw new Error('Choisissez un mot de passe différent de l\'ancien.');
-      await API.connexion(API.user.email, ancien.value).catch(e => { throw e.status === 400 ? new Error('Le mot de passe actuel est incorrect.') : e; });
+      await API.connexion(API.user.email || '+' + API.user.phone, ancien.value).catch(e => { throw e.status === 400 ? new Error('Le mot de passe actuel est incorrect.') : e; });
       await API.motDePasse(neuf.value); dlg.close(); dlg.replaceChildren(); toast('Mot de passe changé');
     }), fermer()));
 }
