@@ -1,0 +1,7 @@
+# Dépôt public : aucune donnée réelle ni secret ici
+.env*
+*.dump
+*.backup
+data*.sql
+donnees*.sql
+supabase/.temp/

@@ -24,3 +24,20 @@ Ouvrir `index.html` dans un navigateur. Aucune installation.
 - `quartiers.js` : quartiers des six villes, par secteur (à compléter si besoin)
 - `app.js` : données d'exemple, calcul du score, interactions
 - `logo.svg` : logo
+
+## Base de données (Supabase / PostgreSQL)
+
+- `supabase/migrations/` : la structure de la base, à exécuter dans l'ordre
+- `supabase/dumps/schema.sql` : dump de la structure, régénéré à chaque changement
+- `supabase/tests/` : tests des droits d'accès et du score
+- `supabase/dump.sh` : rejoue les migrations en local, lance les tests et refait le dump
+
+L'application n'est pas encore reliée à cette base.
+
+**Ne jamais mettre un dump des données dans ce dépôt.** Il est public, et les données contiennent des noms et des téléphones.
+
+Après avoir créé son compte, ajouter le premier administrateur dans l'éditeur SQL de Supabase :
+
+```sql
+insert into public.administrateurs select id from auth.users where email = 'VOTRE_EMAIL';
+```
