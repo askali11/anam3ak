@@ -2,27 +2,30 @@
 
 Application web pour chercher et qualifier les artisans au Maroc.
 
-## Ce que fait cette première version
+## Ce que fait l'application
 
-- Recherche par métier, par ville et par quartier (Casablanca, Rabat, Témara, Tanger, Fès, Meknès), avec tri et filtre « entièrement vérifiés »
+- Recherche par métier, ville et quartier (Casablanca, Rabat, Témara, Tanger, Fès, Meknès)
 - Score de confiance sur 100 : 40 points de vérifications, 60 points de notes clients
-- Publication d'une demande de travaux et choix d'un artisan
-- Note possible seulement après un chantier déclaré terminé
-- Inscription d'un artisan
+- Comptes clients et artisans, demandes de travaux, accord de l'artisan, puis note après chantier
+- Vérification des artisans par un administrateur
+- Parrainage avec trophées : Bronze (1 filleul validé), Argent (3), Or (10), Diamant (25)
 
-## Limites
+Un filleul est validé quand il note son premier vrai chantier (fait par un autre artisan que son parrain), ou quand sa fiche d'artisan est vérifiée. Pour changer les seuils, modifier la table `paliers`.
 
-C'est un prototype. Les artisans, notes et tarifs sont des exemples inventés. Les données saisies restent dans le navigateur (`localStorage`). Il n'y a pas encore de serveur, de comptes, ni de vérification réelle des justificatifs.
+## Données d'exemple
 
-## Lancer
+`supabase/exemples.sql` crée 13 artisans et 43 clients inventés, marqués « Exemple » sur le site. Pour tout retirer avant le lancement :
 
-Ouvrir `index.html` dans un navigateur. Aucune installation.
+```sql
+delete from auth.users where email like '%@exemple.invalid';
+```
 
 ## Fichiers
 
 - `index.html` : pages et styles
 - `quartiers.js` : quartiers des six villes, par secteur (à compléter si besoin)
-- `app.js` : données d'exemple, calcul du score, interactions
+- `api.js` : accès à Supabase
+- `app.js` : affichage et interactions
 - `logo.svg` : logo
 
 ## Base de données (Supabase / PostgreSQL)
@@ -32,7 +35,9 @@ Ouvrir `index.html` dans un navigateur. Aucune installation.
 - `supabase/tests/` : tests des droits d'accès et du score
 - `supabase/dump.sh` : rejoue les migrations en local, lance les tests et refait le dump
 
-La base est installée sur Supabase (projet anam3ak, région Paris). L'application n'y est pas encore reliée.
+La base est installée sur Supabase (projet anam3ak, région Paris) et le site y est relié.
+
+Pour tester le site en local avec un PostgreSQL local : `supabase/tests/serveur.js`.
 
 **Ne jamais mettre un dump des données dans ce dépôt.** Il est public, et les données contiennent des noms et des téléphones.
 

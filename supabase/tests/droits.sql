@@ -9,7 +9,7 @@ create function pg_temp.egal(a anyelement, b anyelement, m text) returns void la
 begin if a is distinct from b then raise exception 'ÉCHEC % : % au lieu de %', m, a, b; end if; end $$;
 
 -- c1 : client, c2 : autre client, a1 : artisan, ad : administrateur
-insert into auth.users values ('00000000-0000-0000-0000-0000000000c1'), ('00000000-0000-0000-0000-0000000000c2'),
+insert into auth.users (id) values ('00000000-0000-0000-0000-0000000000c1'), ('00000000-0000-0000-0000-0000000000c2'),
   ('00000000-0000-0000-0000-0000000000a1'), ('00000000-0000-0000-0000-0000000000ad');
 insert into administrateurs values ('00000000-0000-0000-0000-0000000000ad');
 
@@ -50,6 +50,12 @@ set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
 select pg_temp.egal((select telephone from contact_demande((select id from demandes))), '+212600000002', 'l''artisan choisi voit le téléphone');
 select pg_temp.refuse($$select terminer_demande((select id from demandes))$$);
 
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
+select pg_temp.refuse($$select terminer_demande((select id from demandes))$$);
+select pg_temp.refuse($$select repondre_demande((select id from demandes), true)$$);
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select repondre_demande((select id from demandes), true);
+
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c2';
 select pg_temp.egal((select count(*) from demandes), 0::bigint, 'un autre client ne voit rien');
 
@@ -76,4 +82,5 @@ set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
 update artisans set metier = 'Peintre';
 select pg_temp.egal((select statut from artisans), 'en_attente', 'changer de métier relance la vérification');
 reset role;
-\echo TOUS LES TESTS PASSENT
+truncate auth.users cascade;
+\echo Droits et score : OK

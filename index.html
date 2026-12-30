@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Anam3ak</title>
-<meta name="claude:search" content="Anam3ak, application web pour chercher et qualifier des artisans au Maroc : recherche par métier, ville et quartier dans six grandes villes, score de confiance, demandes de travaux et notes après chantier. Bleu Majorelle et jaune, mascotte bricoleur avec une cape. Annuaire d'artisans, marketplace de services, prototype avec profils d'exemple.">
+<meta name="claude:search" content="Anam3ak, application web pour chercher et qualifier des artisans au Maroc : recherche par métier, ville et quartier dans six grandes villes, score de confiance, demandes de travaux et notes après chantier. Bleu Majorelle et jaune, mascotte bricoleur avec une cape. Annuaire d'artisans, marketplace de services, parrainage avec trophées.">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@400;500;700&display=swap">
 <style>
@@ -18,7 +18,8 @@ button,input,select,textarea{font:inherit;color:inherit}
 input:not([type=checkbox]),select,textarea{width:100%;min-height:48px;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg)}
 label{display:grid;gap:5px;font-weight:500;font-size:15px}
 .btn{min-height:48px;padding:10px 20px;border:0;border-radius:10px;background:var(--blue);color:#fff;font-weight:700;cursor:pointer}
-.btn.alt{background:none;color:var(--link);border:1.5px solid currentColor}
+a{color:var(--link)}a.btn{display:inline-grid;place-items:center;text-decoration:none;color:#fff}.btn:disabled{opacity:.55}
+.btn.alt,a.btn.alt{background:none;color:var(--link);border:1.5px solid currentColor}
 :focus-visible{outline:3px solid var(--sun);outline-offset:2px}
 .note{font-size:14px;color:var(--soft)}[hidden]{display:none!important}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -36,7 +37,7 @@ nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var
 </style>
 <header class="top"><div class="wrap bar">
   <img src="logo.svg" alt=""><b>Anam3ak</b><span lang="ar" dir="rtl">أنا معاك</span>
-  <nav aria-label="Principal"><a href="#artisans">Chercher</a><a href="#demandes">Mes demandes</a><a href="#inscription">Je suis artisan</a><a href="#confiance">Le score</a></nav>
+  <nav aria-label="Principal"><a href="#artisans">Chercher</a><a href="#demandes">Mes demandes</a><a href="#trophees">Trophées</a><a href="#compte">Mon compte</a></nav>
 </div></header>
 
 <main>
@@ -60,7 +61,7 @@ nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var
 .score{width:66px;height:66px;border-radius:50%;display:grid;place-content:center;text-align:center;background:var(--sun);color:#17193a;font-weight:700;font-size:23px;line-height:1}
 .score small{font-size:13px;font-weight:500}.score.low{background:var(--panel);color:var(--ink)}.score.new{font-size:14px}
 .ver{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px;list-style:none;margin:0;padding:0}.ver .no{color:var(--soft)}.ver .ok{color:var(--link);font-weight:500}
-.card .btn{grid-column:1/-1}.empty{padding:26px 20px;background:var(--panel);border-radius:16px;display:grid;gap:12px;justify-items:start}
+.card .btn{grid-column:1/-1}.tag{display:inline-flex;align-items:center;gap:5px;margin:4px 6px 0 0;padding:2px 10px;border-radius:20px;background:var(--panel);font-size:13px;font-weight:500}.tag.ex{background:none;border:1.5px dashed var(--soft);color:var(--soft)}.empty{padding:26px 20px;background:var(--panel);border-radius:16px;display:grid;gap:12px;justify-items:start}
 </style>
 <div class="hero"><div class="wrap">
   <div><h1>Un artisan sérieux, près de chez vous</h1><p>Identité contrôlée, savoir-faire vérifié et notes données seulement après un vrai chantier.</p></div>
@@ -79,7 +80,7 @@ nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var
     <select id="f-tri" aria-label="Trier"><option value="score">Meilleur score</option><option value="n">Plus de chantiers notés</option><option value="prix">Déplacement le moins cher</option></select>
   </div>
   <p id="proche"></p>
-  <p class="note">Prototype : les artisans, notes et tarifs affichés sont des exemples inventés.</p>
+  <p class="note">Les fiches marquées « Exemple » sont inventées pour la démonstration. <a href="#confiance">Comment le score est calculé</a></p>
   <div class="list" id="list"></div>
 </div>
 </section>
@@ -90,38 +91,85 @@ nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var
 .form{display:grid;gap:14px;padding:18px;background:var(--panel);border-radius:16px}
 @media(min-width:600px){.form{grid-template-columns:1fr 1fr}.form .full{grid-column:1/-1}}
 .req{display:grid;gap:10px;padding:16px;border:1.5px solid var(--line);border-radius:16px}
-.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;font-size:13px;line-height:1.25}.steps span{border-top:5px solid var(--line);padding-top:6px;color:var(--soft)}.steps .on{border-color:var(--link);color:var(--ink);font-weight:500}
-.row{display:flex;flex-wrap:wrap;gap:10px}
+.steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;font-size:13px;line-height:1.25}.steps span{border-top:5px solid var(--line);padding-top:6px;color:var(--soft)}.steps .on{border-color:var(--link);color:var(--ink);font-weight:500}
+.row{display:flex;flex-wrap:wrap;gap:10px}.pile{display:grid;gap:14px}
 </style>
 <div class="wrap page">
   <h2>Mes demandes</h2>
-  <div id="reqs" style="display:grid;gap:14px"></div>
+  <div id="reqs" class="pile"></div>
+  <div id="recues" class="pile"></div>
   <form class="form" id="ask">
     <h3 class="full">Publier une demande</h3>
     <label>Métier<select id="a-metier" required></select></label>
     <label>Ville<select id="a-ville" required></select></label>
     <label class="full" hidden>Quartier<select id="a-quartier"></select></label>
-    <label class="full">Le problème<textarea id="a-texte" rows="3" required maxlength="500" placeholder="Fuite sous l'évier de la cuisine depuis hier"></textarea></label>
+    <label class="full">Le problème<textarea id="a-texte" rows="3" required minlength="3" maxlength="500" placeholder="Fuite sous l'évier de la cuisine depuis hier"></textarea></label>
     <label class="full">Quand ?<select id="a-quand"><option>Urgent, aujourd'hui</option><option>Cette semaine</option><option>Ce mois-ci</option><option>Je ne suis pas pressé</option></select></label>
     <button class="btn full">Publier la demande</button>
   </form>
 </div></section>
 
-<section id="v-inscription" hidden><div class="wrap page">
-  <h2>Montrez votre sérieux, gagnez des clients</h2>
-  <p>Créez votre profil. Il apparaît comme « Nouveau » jusqu'à la vérification de vos justificatifs et vos premiers chantiers notés.</p>
-  <form class="form" id="join">
-    <label>Nom affiché<input id="j-nom" required maxlength="40" autocomplete="name"></label>
-    <label>Téléphone<input id="j-tel" type="tel" required pattern="(\+212|0)[ ]?[5-7]([ ]?[0-9]){8}" placeholder="06 00 00 00 00" title="Numéro marocain, par exemple 06 00 00 00 00"></label>
-    <label>Métier<select id="j-metier" required></select></label>
-    <label>Ville<select id="j-ville" required></select></label>
-    <label class="full" hidden>Quartier<select id="j-quartier"></select></label>
-    <label>Années d'expérience<input id="j-exp" type="number" min="0" max="60" required></label>
-    <label>Déplacement (DH)<input id="j-prix" type="number" min="0" max="5000" required></label>
-    <label class="full">Votre travail en quelques mots<textarea id="j-bio" rows="3" maxlength="300"></textarea></label>
-    <button class="btn full">Créer mon profil</button>
-    <p class="note full">Prototype : le profil reste sur cet appareil, rien n'est envoyé.</p>
+<section id="v-trophees" hidden>
+<style>
+.tiers{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.tiers div{display:grid;justify-items:center;gap:2px;padding:14px 4px;border-radius:14px;background:var(--panel);font-size:13px;text-align:center}.tiers b{font-size:16px}.tiers .got{background:var(--sun);color:#17193a}
+.mine{display:flex;align-items:center;gap:18px}.mine h3{font-size:24px}
+.code{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 14px;padding:14px 16px;border-radius:14px;background:var(--blue);color:#fff}.code b{font-size:28px;letter-spacing:.08em}
+.rank{list-style:none;margin:0;padding:0}.rank li{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.rank span:not(.tag){flex:1}
+</style>
+<div class="wrap page">
+  <h2>Parrainez, gagnez des trophées</h2>
+  <p>Invitez un client ou un artisan avec votre lien. Il compte dès qu'il a noté son premier vrai chantier, ou dès que sa fiche d'artisan est vérifiée.</p>
+  <div class="tiers" id="paliers"></div>
+  <div class="pile" id="monparrain"></div>
+  <h3>Meilleurs parrains</h3>
+  <ol class="rank" id="classement"></ol>
+  <p class="note">Le trophée récompense le parrainage. Il ne change jamais le score de confiance d'un artisan.</p>
+</div></section>
+
+<section id="v-compte" hidden><div class="wrap page">
+  <form class="form" id="mdp" hidden>
+    <h3 class="full">Choisir un nouveau mot de passe</h3>
+    <label class="full">Nouveau mot de passe<input id="n-mdp" type="password" required minlength="8" autocomplete="new-password"></label>
+    <button class="btn full">Enregistrer</button>
   </form>
+  <div id="invite" class="pile">
+    <h2>Mon compte</h2>
+    <div class="empty" id="attente" hidden><h3>Vérifiez vos e-mails</h3><p>Ouvrez le lien que nous venons de vous envoyer pour activer votre compte. Si vous aviez déjà un compte, connectez-vous.</p></div>
+    <form class="form" id="login">
+      <h3 class="full">Se connecter</h3>
+      <label>E-mail<input id="l-email" type="email" required autocomplete="email"></label>
+      <label>Mot de passe<input id="l-mdp" type="password" required autocomplete="current-password"></label>
+      <button class="btn full">Se connecter</button>
+      <button class="btn alt full" type="button" data-oubli>Mot de passe oublié</button>
+    </form>
+    <form class="form" id="signup">
+      <h3 class="full">Créer un compte, client ou artisan</h3>
+      <label>Nom complet<input id="s-nom" required minlength="2" maxlength="60" autocomplete="name"></label>
+      <label>Téléphone<input id="s-tel" type="tel" required pattern="\+?[0-9][0-9 .\-]{8,18}" placeholder="06 00 00 00 00" title="Au moins 9 chiffres" autocomplete="tel"></label>
+      <label>E-mail<input id="s-email" type="email" required autocomplete="email"></label>
+      <label>Mot de passe<input id="s-mdp" type="password" required minlength="8" autocomplete="new-password"></label>
+      <label class="full">Code de parrainage, si vous en avez un<input id="s-parrain" maxlength="7" autocomplete="off"></label>
+      <button class="btn full">Créer mon compte</button>
+      <p class="note full">Votre téléphone n'est montré qu'à l'artisan que vous choisissez, ou au client qui vous choisit, et aux administrateurs du site.</p>
+    </form>
+  </div>
+  <div id="dedans" class="pile" hidden>
+    <div id="moi" class="pile"></div>
+    <div id="fiche"></div>
+    <form class="form" id="join">
+      <h3 class="full">Vous êtes artisan ? Créez votre fiche</h3>
+      <p class="full">Elle sera mise en ligne après vérification de votre identité, de votre métier et de vos références.</p>
+      <label>Nom affiché<input id="j-nom" required minlength="2" maxlength="40"></label>
+      <label>Métier<select id="j-metier" required></select></label>
+      <label>Ville<select id="j-ville" required></select></label>
+      <label class="full" hidden>Quartier<select id="j-quartier"></select></label>
+      <label>Années d'expérience<input id="j-exp" type="number" min="0" max="60" required></label>
+      <label>Déplacement (DH)<input id="j-prix" type="number" min="0" max="5000" required></label>
+      <label class="full">Votre travail en quelques mots<textarea id="j-bio" rows="3" maxlength="300"></textarea></label>
+      <button class="btn full">Envoyer ma fiche</button>
+    </form>
+    <div id="admin" class="pile"></div>
+  </div>
 </div></section>
 
 <section id="v-confiance" hidden>
@@ -133,7 +181,7 @@ nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var
   <p>40 points viennent des vérifications, 60 points des clients. Avec moins de 10 chantiers notés, les points clients sont réduits en proportion : trois bonnes notes ne suffisent pas à passer devant un artisan éprouvé.</p>
   <div class="pts" id="pts"></div>
   <h3>Comment une note est donnée</h3>
-  <p>Le client choisit l'artisan, l'artisan intervient, le client déclare les travaux terminés, puis il note quatre points : qualité, ponctualité, respect du prix et propreté. Sans chantier terminé, pas de note.</p>
+  <p>Le client choisit l'artisan, l'artisan accepte et intervient, le client déclare les travaux terminés, puis il note quatre points : qualité, ponctualité, respect du prix et propreté. Sans chantier terminé, pas de note.</p>
 </div></section>
 </main>
 
@@ -150,8 +198,8 @@ dialog::backdrop{background:#0b0d28b3}
 <dialog id="dlg" aria-labelledby="dt"><div id="dbody" class="d"></div></dialog>
 <div id="toast" role="status" hidden></div>
 
-<script src="quartiers.js"></script>
-<script src="app.js"></script>
-<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+<script src="quartiers.js?v=3"></script>
+<script src="api.js?v=3"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

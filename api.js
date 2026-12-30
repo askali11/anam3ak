@@ -1,0 +1,86 @@
+// Accès à Supabase, sans bibliothèque. La clé ci-dessous est la clé publique : elle est faite pour être visible,
+// ce sont les règles d'accès de la base qui protègent les données. Ne jamais mettre ici la clé « secret ».
+const API = (() => {
+  const local = ['localhost', '127.0.0.1'].includes(location.hostname);
+  const URL_ = local ? location.origin : 'https://dkaohudyhhjtbvjkyjri.supabase.co';
+  const CLE = 'sb_publishable_jv3bP5GmaQBsu51vxaoEPg_052AvIkS';
+  const RETOUR = location.origin + location.pathname;
+  const KEY = 'anam3ak-session';
+  let session = null;
+  try { session = JSON.parse(localStorage.getItem(KEY)); } catch {}
+
+  function garde(s) {
+    session = s?.access_token ? {access_token: s.access_token, refresh_token: s.refresh_token,
+      fin: Date.now() + (Number(s.expires_in) || 3600) * 1000, user: s.user} : null;
+    try { session ? localStorage.setItem(KEY, JSON.stringify(session)) : localStorage.removeItem(KEY); } catch {}
+    return session;
+  }
+
+  const MESSAGES = {
+    invalid_credentials: 'E-mail ou mot de passe incorrect',
+    email_not_confirmed: 'Confirmez d\'abord votre adresse avec le lien reçu par e-mail',
+    user_already_exists: 'Un compte existe déjà avec cet e-mail',
+    weak_password: 'Mot de passe trop faible : au moins 8 caractères, difficile à deviner',
+    email_address_invalid: 'Cette adresse e-mail n\'est pas acceptée',
+    email_address_not_authorized: 'L\'inscription n\'est pas encore ouverte à cette adresse',
+    over_email_send_rate_limit: 'Trop d\'e-mails envoyés. Réessayez dans une heure',
+    signup_disabled: 'Les inscriptions sont fermées pour le moment',
+    same_password: 'Choisissez un mot de passe différent de l\'ancien'
+  };
+
+  async function appel(chemin, {method = 'GET', body, token, prefer} = {}) {
+    let r;
+    try {
+      r = await fetch(URL_ + chemin, {method, body: body && JSON.stringify(body), headers: {
+        apikey: CLE, 'Content-Type': 'application/json',
+        ...(token && {Authorization: 'Bearer ' + token}), ...(prefer && {Prefer: prefer})}});
+    } catch { throw new Error('Connexion impossible. Vérifiez votre réseau et réessayez'); }
+    const t = await r.text(); let j = null;
+    try { j = t ? JSON.parse(t) : null; } catch {}
+    if (!r.ok) {
+      const e = new Error(MESSAGES[j?.error_code] || j?.message || j?.msg || 'Une erreur est survenue. Réessayez');
+      e.status = r.status; throw e;
+    }
+    return j;
+  }
+
+  let enCours = null;
+  async function jeton() {
+    if (!session) return null;
+    if (session.fin - Date.now() > 60000) return session.access_token;
+    enCours ??= appel('/auth/v1/token?grant_type=refresh_token', {method: 'POST', body: {refresh_token: session.refresh_token}})
+      .then(garde, e => { if (e.status) garde(null); throw e.status ? new Error('Votre session a expiré. Reconnectez-vous') : e; })
+      .finally(() => { enCours = null; });
+    return (await enCours).access_token;
+  }
+  const rest = async (chemin, o) => appel('/rest/v1/' + chemin, {...o, token: await jeton()});
+
+  return {
+    get user() { return session?.user || null; },
+    lire: chemin => rest(chemin),
+    ajouter: (table, ligne) => rest(table, {method: 'POST', body: ligne, prefer: 'return=representation'}).then(l => l[0]),
+    modifier: (filtre, champs) => rest(filtre, {method: 'PATCH', body: champs}),
+    supprimer: filtre => rest(filtre, {method: 'DELETE'}),
+    rpc: (nom, args = {}) => rest('rpc/' + nom, {method: 'POST', body: args}),
+    connexion: (email, password) => appel('/auth/v1/token?grant_type=password', {method: 'POST', body: {email, password}}).then(garde),
+    // Renvoie la session, ou null si l'adresse doit d'abord être confirmée.
+    inscription: (email, password, data) => appel('/auth/v1/signup?redirect_to=' + encodeURIComponent(RETOUR),
+      {method: 'POST', body: {email, password, data}}).then(garde),
+    oubli: email => appel('/auth/v1/recover?redirect_to=' + encodeURIComponent(RETOUR), {method: 'POST', body: {email}}),
+    motDePasse: async password => appel('/auth/v1/user', {method: 'PUT', body: {password}, token: await jeton()}),
+    async deconnexion() {
+      const t = await jeton().catch(() => null); garde(null);
+      if (t) await appel('/auth/v1/logout?scope=local', {method: 'POST', token: t}).catch(() => {});
+    },
+    // Lien reçu par e-mail : Supabase revient avec la session dans l'adresse. Renvoie 'signup', 'recovery', ou une erreur.
+    async retourEmail() {
+      const p = new URLSearchParams(location.hash.slice(1));
+      if (!p.has('access_token') && !p.has('error_description')) return null;
+      history.replaceState(null, '', location.pathname);
+      if (p.has('error_description')) throw new Error('Ce lien n\'est plus valable. Demandez-en un nouveau');
+      const user = await appel('/auth/v1/user', {token: p.get('access_token')});
+      garde({...Object.fromEntries(p), user});
+      return p.get('type');
+    }
+  };
+})();

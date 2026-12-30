@@ -17,43 +17,42 @@ const VILLES = ['Agadir','Casablanca','Fès','Marrakech','Meknès','Oujda','Raba
 const VERIFS = {id: ['Identité', 15], metier: ['Métier', 15], ref: ['Références', 10]};
 const CRITERES = ['Qualité', 'Ponctualité', 'Prix respecté', 'Propreté'];
 
-const ZONES = {e6: {arr: 'Zouagha', quartier: 'Bensouda'}, e7: {arr: 'Beni Makada', quartier: 'Bendibane'}, e11: {arr: 'Hamria', quartier: 'Hamria (Ville Nouvelle)'}, e13: {arr: 'Témara', quartier: 'Massira 1'}, e1: {arr: 'Hay Hassani', quartier: 'Oulfa'}, e2: {arr: 'Sidi Moumen', quartier: 'Hay Anassi'}, e3: {arr: 'Maârif', quartier: 'Derb Ghallef'}, e4: {arr: 'Yacoub El Mansour', quartier: 'Hay El Fath'}, e8: {arr: 'Aïn Chock', quartier: 'Sidi Maârouf'}, e10: {arr: 'Agdal-Ryad', quartier: 'Agdal'}};
-// Profils d'exemple : [id, nom, métier, ville, expérience, déplacement, vérifs, nb notes, moyennes par critère]
-const EXEMPLES = [
-  ['e1','Youssef B.','Plombier','Casablanca',14,150,['id','metier','ref'],42,[4.8,4.6,4.7,4.5]],
-  ['e2','Rachid M.','Plombier','Casablanca',6,100,['id'],9,[3.9,3.2,3.6,3.8]],
-  ['e3','Hamza E.','Électricien','Casablanca',9,150,['id','metier','ref'],31,[4.7,4.8,4.5,4.6]],
-  ['e4','Said O.','Électricien','Rabat',18,200,['id','metier'],27,[4.6,4.1,4.3,4.4]],
-  ['e5','Khalid T.','Peintre','Marrakech',11,100,['id','metier','ref'],36,[4.5,4.7,4.8,4.9]],
-  ['e6','Brahim A.','Menuisier','Fès',22,120,['id','metier','ref'],54,[4.9,4.2,4.6,4.5]],
-  ['e7','Mustapha L.','Maçon','Tanger',15,200,['id','ref'],18,[4.3,3.8,4.0,3.9]],
-  ['e8','Omar Z.','Carreleur','Casablanca',8,120,['id','metier'],22,[4.4,4.5,4.2,4.3]],
-  ['e9','Anas K.','Climatisation','Agadir',5,180,['id','metier'],7,[4.6,4.9,4.4,4.8]],
-  ['e10','Driss F.','Serrurier','Rabat',12,150,['id','metier','ref'],25,[4.7,4.6,4.1,4.8]],
-  ['e11','Abdellah H.','Plombier','Meknès',10,100,['id','metier'],16,[4.4,4.0,4.5,4.2]],
-  ['e12','Karim N.','Peintre','Oujda',3,80,[],4,[4.0,3.5,4.2,3.7]],
-  ['e13','Nabil S.','Électricien','Témara',7,120,['id','metier'],13,[4.3,4.4,4.1,4.5]]
-].map(([id,nom,metier,ville,exp,prix,verifs,n,notes]) => ({id,nom,metier,ville,exp,prix,verifs,n,notes,bio:'',exemple:true,...ZONES[id]}));
+// ---------- État, chargé depuis la base ----------
+let annuaire = [], demandes = [], recues = [], ouvertes = [], classement = [], paliers = [];
+let profil = null, fiche = null, parrainage = null, admin = false, aVerifier = [], charge = false, nouveauMdp = false;
+const trouve = id => annuaire.find(a => a.id === id);
 
-// ---------- État, gardé dans ce navigateur ----------
-// À remplacer par des appels serveur quand le backend existera.
-const KEY = 'anam3ak-v1';
-let state = {artisans: [], demandes: [], avis: []};
-try { state = {...state, ...JSON.parse(localStorage.getItem(KEY) || '{}')}; } catch {}
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {} };
-const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-const tous = () => [...EXEMPLES, ...state.artisans];
-const trouve = id => tous().find(a => a.id === id);
+const artisan = a => ({id: a.id, nom: a.nom, metier: a.metier, ville: a.ville, arr: a.secteur || '', quartier: a.quartier || '',
+  exp: a.experience, prix: a.deplacement_dh, bio: a.presentation, exemple: a.exemple, trophee: a.trophee, score: a.score, n: a.chantiers_notes,
+  notes: [a.qualite, a.ponctualite, a.prix_respecte, a.proprete].map(Number),
+  verifs: [a.identite_verifiee && 'id', a.metier_verifie && 'metier', a.references_verifiees && 'ref'].filter(Boolean)});
+const demande = d => ({...d, arr: d.secteur || '', quartier: d.quartier || ''});
+const moyenne = a => a.notes.reduce((s, x) => s + x, 0) / 4;
 
-// ---------- Score de confiance ----------
-function bilan(a) {
-  const avis = state.avis.filter(v => v.artisan === a.id);
-  const n = a.n + avis.length;
-  const notes = CRITERES.map((_, i) => n ? (a.notes[i] * a.n + avis.reduce((s, v) => s + v.notes[i], 0)) / n : 0);
-  const moy = notes.reduce((s, x) => s + x, 0) / CRITERES.length;
-  const verif = a.verifs.reduce((s, k) => s + VERIFS[k][1], 0);
-  return {n, notes, moy, avis, score: Math.round(verif + 60 * moy / 5 * Math.min(1, n / 10))};
+async function chargePublic() {
+  const [a, c, p] = await Promise.all([API.lire('artisans_publics?select=*'), API.lire('classement_parrains?select=*'), API.lire('paliers?select=*&order=rang.asc')]);
+  annuaire = a.map(artisan); classement = c; paliers = p; charge = true;
 }
+
+async function chargeCompte() {
+  profil = fiche = parrainage = null; admin = false; demandes = []; recues = []; ouvertes = []; aVerifier = [];
+  const u = API.user; if (!u) return;
+  profil = (await API.lire('profils?select=*&id=eq.' + u.id))[0] || null;
+  if (!profil) {
+    // Première connexion : le profil est créé avec ce qui a été saisi à l'inscription.
+    const m = u.user_metadata || {};
+    if (!m.nom || !m.telephone) return;
+    profil = await API.ajouter('profils', {id: u.id, nom: m.nom, telephone: m.telephone});
+    if (m.parrain) toast(await API.rpc('ajouter_parrain', {p_code: m.parrain}) ? 'Parrainage enregistré' : 'Code de parrainage inconnu');
+  }
+  const [f, d, p, ad] = await Promise.all([API.lire('artisans?select=*&user_id=eq.' + u.id),
+    API.lire('demandes?select=*&client_id=eq.' + u.id + '&order=cree_le.desc'), API.rpc('mon_parrainage'), API.rpc('est_admin')]);
+  fiche = f[0] || null; demandes = d.map(demande); parrainage = p[0]; admin = ad === true;
+  if (fiche) recues = (await API.lire('demandes?select=*&artisan_id=eq.' + fiche.id + '&order=cree_le.desc')).map(demande);
+  if (fiche?.statut === 'valide') ouvertes = (await API.lire(`demandes?select=*&etape=eq.publiee&client_id=neq.${u.id}&metier=eq.${encodeURIComponent(fiche.metier)}&ville=eq.${encodeURIComponent(fiche.ville)}&order=cree_le.desc`)).map(demande);
+  if (admin) aVerifier = await API.rpc('artisans_a_verifier');
+}
+const recharge = async () => { await Promise.all([chargePublic(), chargeCompte()]); rendu(); };
 
 // ---------- Quartiers ----------
 // La valeur du menu est « secteur|quartier » ; un quartier vide veut dire tout le secteur.
@@ -70,86 +69,130 @@ function menuQuartier(p) {
 
 // ---------- Rendu ----------
 const fr = x => x.toFixed(1).replace('.', ',');
-const pastille = (a, b) => b.n || a.verifs.length
-  ? `<div class="score${b.score < 60 ? ' low' : ''}" aria-label="Score ${b.score} sur 100">${b.score}<small>/100</small></div>`
+const COULEURS = {Bronze: ['#c98149', '#8a4f24'], Argent: ['#c3ccdc', '#7d8aa3'], Or: ['#ffcb45', '#c08a00'], Diamant: ['#7fe0ff', '#1d86b8']};
+const coupe = (t, taille = 22) => { const [c, f] = COULEURS[t] || ['#d5d8ee', '#9ba1c4'];
+  return `<svg viewBox="0 0 48 48" width="${taille}" height="${taille}" aria-hidden="true"><path d="M12 10H5c0 9 4 14 10 14M36 10h7c0 9-4 14-10 14" fill="none" stroke="${f}" stroke-width="3.5"/><path d="M12 5h24v14c0 8-5 13-12 13S12 27 12 19z" fill="${c}"/><path d="M27 5h9v14c0 8-5 13-12 13 4-4 4-18 3-27z" fill="${f}" opacity=".45"/><path d="M21 31h6v6h-6z" fill="${f}"/><path d="M14 37h20v6H14z" rx="2" fill="${c}"/>${t === 'Diamant' ? '<path d="M18 13h12l3 4-9 9-9-9z" fill="#fff"/>' : '<path d="M24 10l2.3 4.8 5.2.7-3.8 3.6.9 5.2-4.6-2.5-4.6 2.5.9-5.2-3.8-3.6 5.2-.7z" fill="#fff" opacity=".9"/>'}</svg>`; };
+const ruban = t => t ? `<span class="tag">${coupe(t, 18)}Parrain ${t}</span>` : '';
+const exemple = a => a.exemple ? '<span class="tag ex">Exemple</span>' : '';
+const pastille = a => a.n || a.verifs.length
+  ? `<div class="score${a.score < 60 ? ' low' : ''}" aria-label="Score ${a.score} sur 100">${a.score}<small>/100</small></div>`
   : '<div class="score low new">Nouveau</div>';
 const verifs = a => `<ul class="ver">${Object.entries(VERIFS).map(([k, [nom]]) => a.verifs.includes(k)
   ? `<li class="ok">✓ ${nom}</li>` : `<li class="no">${nom} non vérifié${k === 'metier' ? '' : k === 'id' ? 'e' : 'es'}</li>`).join('')}</ul>`;
+const vide = (t, p, b = '') => `<div class="empty"><h3>${t}</h3><p>${p}</p>${b}</div>`;
 
 function liste() {
   const m = $('f-metier').value, v = $('f-ville').value, tri = $('f-tri').value, z = {ville: v, ...zone('f')};
   const pres = a => z.arr ? distance(a, z) : 0;
-  const r = tous().filter(a => (!m || a.metier === m) && (!v || a.ville === v) && (!$('f-verif').checked || a.verifs.length === 3))
-    .map(a => [a, bilan(a)])
-    .sort(([a, x], [b, y]) => pres(a) - pres(b) || (tri === 'prix' ? a.prix - b.prix : tri === 'n' ? y.n - x.n : y.score - x.score));
+  const r = annuaire.filter(a => (!m || a.metier === m) && (!v || a.ville === v) && (!$('f-verif').checked || a.verifs.length === 3))
+    .sort((a, b) => a.exemple - b.exemple || pres(a) - pres(b) || (tri === 'prix' ? a.prix - b.prix : tri === 'n' ? b.n - a.n : b.score - a.score));
   $('proche').textContent = z.arr ? `Les plus proches de ${z.quartier || z.arr} d'abord` : '';
-  $('count').textContent = `${r.length} artisan${r.length > 1 ? 's' : ''}${v ? ' à ' + v : ''}`;
-  $('list').innerHTML = r.map(([a, b]) => `<article class="card">
-    <div><h3>${esc(a.nom)}</h3><p>${esc(a.metier)}, ${esc(lieu(a))}</p>
-    ${z.arr ? `<p><b>${[z.quartier ? 'Dans votre quartier' : 'Dans votre secteur', 'Même secteur', 'Ailleurs à ' + v][pres(a)]}</b></p>` : ''}<p class="note">${b.n ? `${fr(b.moy)}/5 sur ${b.n} chantier${b.n > 1 ? 's' : ''}` : 'Pas encore noté'}. Déplacement ${a.prix} DH</p></div>
-    ${pastille(a, b)}${verifs(a)}<button class="btn alt" data-voir="${a.id}">Voir le profil</button></article>`).join('')
-    || '<div class="empty"><h3>Aucun artisan pour cette recherche</h3><p>Publiez votre demande ou élargissez les filtres.</p><button class="btn" data-reset>Effacer les filtres</button></div>';
+  $('count').textContent = charge ? `${r.length} artisan${r.length > 1 ? 's' : ''}${v ? ' à ' + v : ''}` : 'Chargement des artisans';
+  $('list').innerHTML = r.map(a => `<article class="card">
+    <div><h3>${esc(a.nom)}</h3><p>${esc(a.metier)}, ${esc(lieu(a))}</p>${exemple(a)}${ruban(a.trophee)}
+    ${z.arr ? `<p><b>${[z.quartier ? 'Dans votre quartier' : 'Dans votre secteur', 'Même secteur', 'Ailleurs à ' + v][pres(a)]}</b></p>` : ''}<p class="note">${a.n ? `${fr(moyenne(a))}/5 sur ${a.n} chantier${a.n > 1 ? 's' : ''}` : 'Pas encore noté'}. Déplacement ${a.prix} DH</p></div>
+    ${pastille(a)}${verifs(a)}<button class="btn alt" data-voir="${a.id}">Voir le profil</button></article>`).join('')
+    || (charge ? vide('Aucun artisan pour cette recherche', 'Publiez votre demande ou élargissez les filtres.', '<button class="btn" data-reset>Effacer les filtres</button>') : '');
   $('cats').innerHTML = Object.entries(METIERS).map(([nom, d]) =>
     `<button type="button" data-cat="${nom}" aria-pressed="${nom === m}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${nom}</button>`).join('');
 }
 
-const ETAPES = ['Publiée', 'Artisan choisi', 'Travaux terminés', 'Notée'];
-function demandes() {
-  $('reqs').innerHTML = state.demandes.map(d => {
-    const a = d.artisan && trouve(d.artisan);
-    const act = d.etape === 0 ? `<button class="btn" data-match="${d.id}">Voir les artisans disponibles</button>`
-      : d.etape === 1 ? `<button class="btn" data-fini="${d.id}">Les travaux sont terminés</button>`
-      : d.etape === 2 ? `<button class="btn" data-noter="${d.id}">Noter ${esc(a?.nom)}</button>` : '';
-    return `<article class="req"><h3>${esc(d.metier)}, ${esc(lieu(d))}</h3><p style="overflow-wrap:anywhere">${esc(d.texte)}</p>
-      <p class="note">${esc(d.quand)}${a ? `. Artisan : ${esc(a.nom)}` : ''}</p>
-      <div class="steps">${ETAPES.map((e, i) => `<span class="${i <= d.etape ? 'on' : ''}">${e}</span>`).join('')}</div>
-      <div class="row">${act}<button class="btn alt" data-suppr="${d.id}">Supprimer</button></div></article>`;
-  }).join('') || '<div class="empty"><h3>Aucune demande pour le moment</h3><p>Décrivez votre problème ci-dessous, puis choisissez l\'artisan qui vous convient.</p></div>';
+const ETAPES = {publiee: 'Publiée', artisan_choisi: 'Artisan choisi', acceptee: 'Acceptée', terminee: 'Terminée', notee: 'Notée'}, ORDRE = Object.keys(ETAPES);
+const etapes = d => `<div class="steps">${ORDRE.map((e, i) => `<span class="${i <= ORDRE.indexOf(d.etape) ? 'on' : ''}">${ETAPES[e]}</span>`).join('')}</div>`;
+const corps = d => `<h3>${esc(d.metier)}, ${esc(lieu(d))}</h3><p style="overflow-wrap:anywhere">${esc(d.description)}</p>`;
+const tel = d => `<button class="btn alt" data-tel="${d.id}">Voir le téléphone</button>`;
+function mesDemandes() {
+  $('reqs').innerHTML = !profil ? vide('Connectez-vous pour suivre vos demandes', 'Votre compte garde vos demandes et vous met en relation avec l\'artisan choisi.', '<a class="btn" href="#compte">Se connecter ou s\'inscrire</a>')
+    : demandes.map(d => {
+      const a = trouve(d.artisan_id), nom = a ? esc(a.nom) : 'l\'artisan', ex = a?.exemple;
+      const act = {publiee: `<button class="btn" data-match="${d.id}">Choisir un artisan</button><button class="btn alt" data-suppr="${d.id}">Supprimer</button>`,
+        artisan_choisi: tel(d), acceptee: `<button class="btn" data-fini="${d.id}">Les travaux sont terminés</button>${ex ? '' : tel(d)}`,
+        terminee: `<button class="btn" data-noter="${d.id}">Noter ${nom}</button>`, notee: ''}[d.etape];
+      return `<article class="req">${corps(d)}<p class="note">${esc(d.delai)}${d.artisan_id ? `. Artisan : ${nom}${ex ? ' (exemple, personne ne viendra)' : ''}` : ''}${d.etape === 'artisan_choisi' ? '. En attente de sa réponse' : ''}</p>${etapes(d)}<div class="row">${act}</div></article>`;
+    }).join('') || vide('Aucune demande pour le moment', 'Décrivez votre problème ci-dessous, puis choisissez l\'artisan qui vous convient.');
+  $('recues').innerHTML = !fiche ? '' : '<h2>Demandes reçues</h2>' + (recues.map(d => `<article class="req">${corps(d)}<p class="note">${esc(d.delai)}</p>${etapes(d)}<div class="row">${
+      d.etape === 'artisan_choisi' ? `<button class="btn" data-oui="${d.id}">Accepter</button><button class="btn alt" data-non="${d.id}">Refuser</button>` : ''}${tel(d)}</div></article>`).join('')
+      || vide('Aucune demande reçue', fiche.statut === 'valide' ? 'Vous apparaissez dans l\'annuaire. Les clients peuvent vous choisir.' : 'Votre fiche doit d\'abord être vérifiée.'))
+    + (ouvertes.length ? `<h3>Demandes ouvertes à ${esc(fiche.ville)}</h3><p class="note">Ces clients n'ont pas encore choisi leur artisan.</p>` + ouvertes.map(d => `<article class="req">${corps(d)}</article>`).join('') : '');
 }
 
 const barre = (nom, val, pct) => `<div class="pt"><b>${nom}</b><b>${val}</b><div class="track"><i style="width:${pct}%"></i></div></div>`;
 $('pts').innerHTML = [['Identité contrôlée (CIN)', 15], ['Métier vérifié : diplôme, carte ou test pratique', 15], ['Références d\'anciens clients appelées', 10], ['Notes des clients après chantier', 60]]
   .map(([n, p]) => barre(n, p, p / 60 * 100)).join('');
 
+const lien = () => location.origin + location.pathname + '?parrain=' + parrainage.code;
+function trophees() {
+  const p = parrainage;
+  $('paliers').innerHTML = paliers.map(x => `<div class="${p && p.valides >= x.seuil ? 'got' : ''}">${coupe(x.trophee, 56)}<b>${x.trophee}</b><span>${x.seuil} filleul${x.seuil > 1 ? 's' : ''}</span></div>`).join('');
+  $('monparrain').innerHTML = !p ? vide('Votre code vous attend', 'Créez un compte pour recevoir votre lien de parrainage.', '<a class="btn" href="#compte">Se connecter ou s\'inscrire</a>') : `
+    <div class="mine">${coupe(p.trophee, 84)}<div><h3>${p.trophee ? 'Trophée ' + p.trophee : 'Pas encore de trophée'}</h3>
+      <p>${p.valides} filleul${p.valides > 1 ? 's' : ''} validé${p.valides > 1 ? 's' : ''}, ${p.inscrits} inscrit${p.inscrits > 1 ? 's' : ''}</p></div></div>
+    ${p.prochain ? barre('Prochain : ' + p.prochain, p.valides + ' / ' + p.seuil, p.valides / p.seuil * 100) : '<p><b>Vous avez le plus haut trophée.</b></p>'}
+    <div class="code"><span>Votre code</span><b>${esc(p.code)}</b></div>
+    <div class="row"><a class="btn" href="https://wa.me/?text=${encodeURIComponent('Je te conseille Anam3ak pour trouver un artisan vérifié au Maroc : ' + lien())}" target="_blank" rel="noopener">Partager sur WhatsApp</a><button class="btn alt" data-copie>Copier le lien</button></div>
+    <label class="check"><input type="checkbox" id="p-visible" ${p.visible ? 'checked' : ''}>Afficher mon prénom et mon initiale dans le classement</label>
+    ${p.peut_ajouter_parrain ? '<form class="row" id="parrain"><input id="p-code" aria-label="Code de votre parrain" placeholder="Code de votre parrain" required maxlength="7" style="flex:1 1 180px;width:auto"><button class="btn alt">Ajouter</button></form>' : ''}`;
+  $('classement').innerHTML = classement.map((c, i) => `<li><b>${i + 1}</b>${coupe(c.trophee, 32)}<span>${esc(c.nom)} ${exemple(c)}</span><b>${c.valides}</b></li>`).join('') || '<li>Personne pour le moment. La première place est à prendre.</li>';
+}
+
+const STATUTS = {en_attente: ['Vérification en cours', 'Nous vous appellerons pour contrôler votre identité, votre métier et vos références.'], valide: ['Fiche en ligne', 'Vous apparaissez dans l\'annuaire.'], refuse: ['Fiche refusée', 'Contactez-nous pour en connaître la raison.']};
+function compte() {
+  $('invite').hidden = !!API.user; $('mdp').hidden = !nouveauMdp; $('dedans').hidden = !API.user;
+  if (!API.user) return;
+  $('moi').innerHTML = `<h2>${esc(profil?.nom || 'Mon compte')}</h2><p>${esc(API.user.email)}${profil ? ', ' + esc(profil.telephone) : ''}</p>${admin ? '<p><b>Administrateur</b></p>' : ''}<div class="row"><button class="btn alt" data-sortir>Se déconnecter</button></div>`;
+  $('join').hidden = !!fiche || !profil;
+  $('fiche').innerHTML = !fiche ? '' : `<div class="empty"><h3>${STATUTS[fiche.statut][0]}</h3><p>${esc(fiche.nom)}, ${esc(fiche.metier)}, ${esc(lieu({...fiche, arr: fiche.secteur}))}</p><p>${STATUTS[fiche.statut][1]}</p></div>`;
+  $('admin').innerHTML = !admin ? '' : '<h2>Artisans à vérifier</h2>' + (aVerifier.map(a => `<form class="req verif" data-id="${a.id}"><h3>${esc(a.nom)}, ${esc(a.metier)}</h3>
+    <p>${esc(a.nom_complet)}, ${esc(a.telephone)}<br>${esc([a.quartier, a.ville].filter(Boolean).join(', '))}, ${a.experience} ans d'expérience</p>${a.presentation ? `<p style="overflow-wrap:anywhere">${esc(a.presentation)}</p>` : ''}
+    <p class="note">${STATUTS[a.statut][0]}</p>
+    ${[['identite', 'Identité contrôlée', a.identite_verifiee], ['metier', 'Métier vérifié', a.metier_verifie], ['references', 'Références appelées', a.references_verifiees]].map(([k, t, v]) => `<label class="check"><input type="checkbox" name="${k}" ${v ? 'checked' : ''}>${t}</label>`).join('')}
+    <div class="row"><button class="btn" value="valide">Mettre en ligne</button><button class="btn alt" value="refuse">Refuser</button></div></form>`).join('') || vide('Rien à vérifier', 'Les nouveaux artisans apparaîtront ici.'));
+}
+const rendu = () => { liste(); mesDemandes(); trophees(); compte(); };
+
 // ---------- Fenêtres ----------
 const dlg = $('dlg');
 const ouvre = html => { $('dbody').innerHTML = html; if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; };
 const tete = (gauche, titre, sous) => `<div class="dh">${gauche}<div><h2 id="dt" style="font-size:24px">${titre}</h2><p class="note">${sous}</p></div><button class="x" data-ferme aria-label="Fermer">×</button></div>`;
 
-function profil(id) {
-  const a = trouve(id), b = bilan(a);
-  ouvre(tete(pastille(a, b), esc(a.nom), `${esc(a.metier)}, ${esc(lieu(a))}. ${a.exp} ans d'expérience`)
-    + (a.bio ? `<p style="overflow-wrap:anywhere">${esc(a.bio)}</p>` : '') + verifs(a)
-    + (b.n ? `<div class="pts">${CRITERES.map((c, i) => barre(c, fr(b.notes[i]), b.notes[i] * 20)).join('')}</div>` : '<p>Pas encore de chantier noté.</p>')
-    + b.avis.filter(v => v.texte).map(v => `<div class="said"><b>${fr(v.notes.reduce((s, x) => s + x) / 4)}/5</b><p>${esc(v.texte)}</p></div>`).join('')
-    + `<p class="note">Déplacement ${a.prix} DH${a.exemple ? '. Profil d\'exemple inventé' : ''}</p>
-    <form class="d" id="devis" data-id="${a.id}"><label>Décrivez votre besoin<textarea id="dv-texte" rows="3" required maxlength="500"></textarea></label><button class="btn">Choisir cet artisan</button></form>`);
+async function voirProfil(id) {
+  const a = trouve(id);
+  ouvre(tete(pastille(a), esc(a.nom), `${esc(a.metier)}, ${esc(lieu(a))}. ${a.exp} ans d'expérience`)
+    + `<div>${exemple(a)}${ruban(a.trophee)}</div>` + (a.bio ? `<p style="overflow-wrap:anywhere">${esc(a.bio)}</p>` : '') + verifs(a)
+    + (a.n ? `<div class="pts">${CRITERES.map((c, i) => barre(c, fr(a.notes[i]), a.notes[i] * 20)).join('')}</div>` : '<p>Pas encore de chantier noté.</p>')
+    + `<div id="avis-liste"></div><p class="note">Déplacement ${a.prix} DH. <a href="#confiance" data-ferme-lien>Comment le score est calculé</a></p>
+    ${a.exemple ? '<p><b>Fiche inventée pour la démonstration.</b> Vous pouvez essayer le parcours, mais personne ne viendra.</p>' : ''}
+    <form class="d" id="devis" data-id="${a.id}"><label>Décrivez votre besoin<textarea id="dv-texte" rows="3" required minlength="3" maxlength="500"></textarea></label><button class="btn">Choisir cet artisan</button></form>`);
+  const avis = (await API.lire('avis_publics?select=*&artisan_id=eq.' + id + '&commentaire=neq.&order=date.desc&limit=20').catch(() => []));
+  if ($('avis-liste')) $('avis-liste').innerHTML = avis.map(v => `<div class="said"><b>${fr((v.qualite + v.ponctualite + v.prix_respecte + v.proprete) / 4)}/5</b><p>${esc(v.commentaire)}</p></div>`).join('');
 }
 
 function choisir(did) {
-  const d = state.demandes.find(x => x.id === did);
-  const r = tous().filter(a => a.metier === d.metier).map(a => [a, bilan(a)])
-    .sort(([a, x], [b, y]) => distance(a, d) - distance(b, d) || y.score - x.score);
+  const d = demandes.find(x => x.id === did);
+  const r = annuaire.filter(a => a.metier === d.metier && a.id !== fiche?.id).sort((a, b) => a.exemple - b.exemple || distance(a, d) - distance(b, d) || b.score - a.score);
   ouvre(tete('<span></span>', `${esc(d.metier)} pour votre demande`, `${esc(lieu(d))} : les plus proches d'abord`)
-    + r.map(([a, b]) => `<div class="card"><div><h3>${esc(a.nom)}</h3><p>${esc(lieu(a))}. Déplacement ${a.prix} DH</p></div>${pastille(a, b)}<button class="btn" data-prend="${a.id}" data-dem="${did}">Choisir</button></div>`).join(''));
+    + (r.map(a => `<div class="card"><div><h3>${esc(a.nom)}</h3><p>${esc(lieu(a))}. Déplacement ${a.prix} DH</p>${exemple(a)}${ruban(a.trophee)}</div>${pastille(a)}<button class="btn" data-prend="${a.id}" data-dem="${did}">Choisir</button></div>`).join('')
+      || '<p>Aucun artisan de ce métier pour le moment. Votre demande reste visible par les prochains artisans validés de votre ville.</p>'));
 }
 
 let notes = [];
 function noter(did) {
-  const d = state.demandes.find(x => x.id === did);
+  const d = demandes.find(x => x.id === did);
   notes = [0, 0, 0, 0];
-  ouvre(tete('<span></span>', `Noter ${esc(trouve(d.artisan)?.nom)}`, 'De 1, mauvais, à 5, excellent')
+  ouvre(tete('<span></span>', `Noter ${esc(trouve(d.artisan_id)?.nom || 'l\'artisan')}`, 'De 1, mauvais, à 5, excellent')
     + `<form class="d" id="avis" data-id="${did}">${CRITERES.map((c, i) => `<fieldset class="rate"><legend>${c}</legend><div>${[1,2,3,4,5].map(n =>
       `<button type="button" data-crit="${i}" data-n="${n}" aria-pressed="false" aria-label="${c} : ${n} sur 5">${n}</button>`).join('')}</div></fieldset>`).join('')}
-    <label>Votre commentaire<textarea id="av-texte" rows="3" maxlength="500"></textarea></label><button class="btn">Publier la note</button></form>`);
+    <label>Votre commentaire<textarea id="av-texte" rows="3" maxlength="500"></textarea></label><p class="note">Votre note et votre commentaire seront publics, sans votre nom.</p><button class="btn">Publier la note</button></form>`);
 }
 
 let tt;
-const toast = m => { $('toast').textContent = m; $('toast').hidden = false; clearTimeout(tt); tt = setTimeout(() => $('toast').hidden = true, 3500); };
-const maj = () => { save(); liste(); demandes(); };
+function toast(m) {
+  (dlg.open ? dlg : document.body).append($('toast'));
+  $('toast').textContent = m; $('toast').hidden = false; clearTimeout(tt); tt = setTimeout(() => $('toast').hidden = true, 4500);
+}
 
 // ---------- Navigation ----------
-const VUES = ['artisans', 'demandes', 'inscription', 'confiance'];
+const VUES = ['artisans', 'demandes', 'trophees', 'compte', 'confiance'];
 function route() {
   const v = VUES.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'artisans';
   VUES.forEach(x => $('v-' + x).hidden = x !== v);
@@ -158,47 +201,107 @@ function route() {
 }
 addEventListener('hashchange', route);
 
+// Bloque le bouton pendant l'envoi et affiche l'erreur s'il y en a une.
+async function fais(bouton, action) {
+  if (bouton?.disabled) return;
+  if (bouton) bouton.disabled = true;
+  try { await action(); } catch (e) { toast(e.message); if (!API.user && profil) { await chargeCompte(); rendu(); } }
+  finally { if (bouton) bouton.disabled = false; }
+}
+function connecte() {
+  if (profil) return true;
+  if (dlg.open) dlg.close();
+  location.hash = 'compte'; toast('Connectez-vous ou créez un compte pour continuer');
+  return false;
+}
+
 // ---------- Événements ----------
 document.addEventListener('click', e => {
-  const b = e.target.closest('button'); if (e.target === dlg) return dlg.close(); if (!b) return;
-  const d = b.dataset, dem = id => state.demandes.find(x => x.id === id);
+  if (e.target === dlg) return dlg.close();
+  if (e.target.closest('[data-ferme-lien]')) return dlg.close();
+  const b = e.target.closest('button'); if (!b) return;
+  const d = b.dataset, suite = (nom, args, m) => fais(b, async () => { await API.rpc(nom, args); await recharge(); if (dlg.open) dlg.close(); if (m) toast(m); });
   if ('ferme' in d) dlg.close();
-  else if (d.voir) profil(d.voir);
+  else if (d.voir) voirProfil(d.voir);
   else if (d.cat) { $('f-metier').value = $('f-metier').value === d.cat ? '' : d.cat; liste(); $('cats').querySelector(`[data-cat="${d.cat}"]`).focus(); }
   else if ('reset' in d) { $('f-metier').value = $('f-ville').value = ''; menuQuartier('f'); $('f-verif').checked = false; liste(); }
   else if (d.match) choisir(d.match);
-  else if (d.prend) { Object.assign(dem(d.dem), {artisan: d.prend, etape: 1}); maj(); dlg.close(); toast('Artisan choisi'); }
-  else if (d.fini) { dem(d.fini).etape = 2; maj(); noter(d.fini); }
+  else if (d.prend) suite('choisir_artisan', {p_demande: d.dem, p_artisan: d.prend}, trouve(d.prend).exemple ? 'Artisan d\'exemple choisi' : 'Artisan choisi. Il doit maintenant accepter');
+  else if (d.oui) suite('repondre_demande', {p_demande: d.oui, p_accepte: true}, 'Demande acceptée. Appelez le client');
+  else if (d.non) suite('repondre_demande', {p_demande: d.non, p_accepte: false}, 'Demande refusée');
+  else if (d.fini) fais(b, async () => { await API.rpc('terminer_demande', {p_demande: d.fini}); await recharge(); noter(d.fini); });
   else if (d.noter) noter(d.noter);
+  else if (d.tel) fais(b, async () => {
+    const c = (await API.rpc('contact_demande', {p_demande: d.tel}))[0];
+    b.outerHTML = c ? `<a class="btn alt" href="tel:${esc(c.telephone)}">${esc(c.nom)} : ${esc(c.telephone)}</a>` : '<span class="note">Contact indisponible</span>';
+  });
   else if (d.suppr) {
-    if (b.dataset.sur) { state.demandes = state.demandes.filter(x => x.id !== d.suppr); maj(); toast('Demande supprimée'); }
+    if (b.dataset.sur) fais(b, async () => { await API.supprimer('demandes?id=eq.' + d.suppr); await recharge(); toast('Demande supprimée'); });
     else { b.dataset.sur = 1; b.textContent = 'Confirmer la suppression'; }
   }
   else if (d.crit) { notes[d.crit] = +d.n; b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); }
+  else if ('copie' in d) navigator.clipboard.writeText(lien()).then(() => toast('Lien copié'), () => toast(lien()));
+  else if ('sortir' in d) fais(b, async () => { await API.deconnexion(); await chargeCompte(); rendu(); toast('Vous êtes déconnecté'); });
+  else if ('oubli' in d) fais(b, async () => {
+    if (!$('l-email').reportValidity()) return;
+    await API.oubli($('l-email').value.trim()); toast('Si ce compte existe, un lien vient d\'être envoyé par e-mail');
+  });
 });
+
+const lieuForm = p => { const z = zone(p); return {metier: $(p + '-metier').value, ville: $(p + '-ville').value, secteur: z.arr || null, quartier: z.quartier || null}; };
+const ENVOIS = {
+  find() { liste(); $('res').scrollIntoView({block: 'start'}); },
+  async ask(f) {
+    if (!connecte()) return;
+    const d = await API.ajouter('demandes', {...lieuForm('a'), description: $('a-texte').value.trim(), delai: $('a-quand').value});
+    f.reset(); menuQuartier('a'); await recharge(); scrollTo(0, 0); choisir(d.id);
+  },
+  async devis(f) {
+    if (!connecte()) return;
+    const a = trouve(f.dataset.id);
+    const d = await API.ajouter('demandes', {metier: a.metier, ville: a.ville, secteur: a.arr || null, quartier: a.quartier || null, description: $('dv-texte').value.trim()});
+    try { await API.rpc('choisir_artisan', {p_demande: d.id, p_artisan: a.id}); }
+    catch (e) { await API.supprimer('demandes?id=eq.' + d.id); throw e; }
+    await recharge(); dlg.close(); location.hash = 'demandes'; toast(a.exemple ? 'Demande d\'essai enregistrée' : 'Demande envoyée. L\'artisan doit accepter');
+  },
+  async avis(f) {
+    if (notes.includes(0)) return toast('Donnez une note aux quatre points');
+    const [q, po, pr, pp] = notes;
+    await API.rpc('noter_artisan', {p_demande: f.dataset.id, p_qualite: q, p_ponctualite: po, p_prix: pr, p_proprete: pp, p_commentaire: $('av-texte').value.trim()});
+    await recharge(); dlg.close(); toast('Merci, le score est mis à jour');
+  },
+  async login(f) {
+    await API.connexion($('l-email').value.trim(), $('l-mdp').value);
+    f.reset(); await recharge(); scrollTo(0, 0); toast('Bienvenue');
+  },
+  async signup(f) {
+    const parrain = $('s-parrain').value.trim();
+    const s = await API.inscription($('s-email').value.trim(), $('s-mdp').value,
+      {nom: $('s-nom').value.trim(), telephone: $('s-tel').value.replace(/[\s.\-()]/g, ''), ...(parrain && {parrain})});
+    f.reset();
+    if (!s) { $('attente').hidden = false; $('attente').scrollIntoView({block: 'center'}); return; }
+    await recharge(); scrollTo(0, 0); toast('Compte créé. Bienvenue');
+  },
+  async mdp(f) { await API.motDePasse($('n-mdp').value); nouveauMdp = false; f.reset(); compte(); toast('Mot de passe changé'); },
+  async join(f) {
+    await API.ajouter('artisans', {...lieuForm('j'), nom: $('j-nom').value.trim(), experience: +$('j-exp').value, deplacement_dh: +$('j-prix').value, presentation: $('j-bio').value.trim()});
+    f.reset(); menuQuartier('j'); await recharge(); scrollTo(0, 0); toast('Fiche envoyée. Elle sera vérifiée');
+  },
+  async parrain() {
+    if (!await API.rpc('ajouter_parrain', {p_code: $('p-code').value})) return toast('Ce code n\'est pas valable pour vous');
+    await recharge(); toast('Parrainage enregistré');
+  }
+};
 document.addEventListener('submit', e => {
   e.preventDefault(); const f = e.target;
-  if (f.id === 'find') { liste(); $('res').scrollIntoView({block: 'start'}); }
-  if (f.id === 'ask') {
-    state.demandes.unshift({id: uid(), metier: $('a-metier').value, ville: $('a-ville').value, ...zone('a'), texte: $('a-texte').value.trim(), quand: $('a-quand').value, etape: 0});
-    f.reset(); menuQuartier('a'); maj(); scrollTo(0, 0); choisir(state.demandes[0].id);
-  }
-  if (f.id === 'devis') {
-    const a = trouve(f.dataset.id);
-    state.demandes.unshift({id: uid(), metier: a.metier, ville: a.ville, arr: a.arr, quartier: a.quartier, texte: $('dv-texte').value.trim(), quand: 'Date à convenir', etape: 1, artisan: a.id});
-    maj(); dlg.close(); location.hash = 'demandes'; toast('Demande enregistrée');
-  }
-  if (f.id === 'avis') {
-    if (notes.includes(0)) return toast('Donnez une note aux quatre points');
-    const d = state.demandes.find(x => x.id === f.dataset.id);
-    state.avis.push({artisan: d.artisan, demande: d.id, notes: [...notes], texte: $('av-texte').value.trim()});
-    d.etape = 3; maj(); dlg.close(); toast('Merci, le score est mis à jour');
-  }
-  if (f.id === 'join') {
-    const a = {id: uid(), nom: $('j-nom').value.trim(), tel: $('j-tel').value.trim(), metier: $('j-metier').value, ville: $('j-ville').value, ...zone('j'),
-      exp: +$('j-exp').value, prix: +$('j-prix').value, bio: $('j-bio').value.trim(), verifs: [], n: 0, notes: [0, 0, 0, 0]};
-    state.artisans.push(a); f.reset(); menuQuartier('j'); maj(); location.hash = 'artisans'; profil(a.id); toast('Profil créé');
-  }
+  if (f.classList.contains('verif')) return fais(e.submitter, async () => {
+    await API.rpc('verifier_artisan', {p_artisan: f.dataset.id, p_statut: e.submitter.value, p_identite: f.identite.checked, p_metier: f.metier.checked, p_references: f.references.checked});
+    await recharge(); toast('Fiche mise à jour');
+  });
+  if (ENVOIS[f.id]) fais(e.submitter, async () => ENVOIS[f.id](f));
+});
+document.addEventListener('change', e => {
+  if (e.target.id === 'p-visible') fais(null, async () => { await API.modifier('profils?id=eq.' + API.user.id, {classement_visible: e.target.checked}); await recharge(); });
 });
 ['f', 'a', 'j'].forEach(p => $(p + '-ville').addEventListener('change', () => menuQuartier(p)));
 ['f-metier', 'f-ville', 'f-quartier', 'f-tri', 'f-verif'].forEach(i => $(i).addEventListener('change', liste));
@@ -210,5 +313,20 @@ const opts = (l, vide) => `<option value="">${vide}</option>` + l.map(x => `<opt
   $(p + '-ville').innerHTML = opts(VILLES, p === 'f' ? 'Tout le Maroc' : 'Choisir');
   menuQuartier(p);
 });
-liste(); demandes(); route();
+const invitation = new URLSearchParams(location.search).get('parrain');
+if (invitation) {
+  $('s-parrain').value = invitation.slice(0, 7).toUpperCase();
+  history.replaceState(null, '', location.pathname + (API.user ? location.hash : '#compte'));
+}
+(async () => {
+  let type = null;
+  try { type = await API.retourEmail(); } catch (e) { toast(e.message); }
+  if (type) { nouveauMdp = type === 'recovery'; location.hash = 'compte'; }
+  rendu(); route();
+  const r = await Promise.allSettled([chargePublic(), chargeCompte()]);
+  rendu();
+  const ko = r.find(x => x.status === 'rejected');
+  if (ko) { toast(ko.reason.message); if (!charge) { $('count').textContent = 'Annuaire indisponible'; } }
+  else if (type === 'signup') toast('Adresse confirmée. Bienvenue');
+})();
 }

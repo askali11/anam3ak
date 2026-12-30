@@ -32,6 +32,44 @@ COMMENT ON SCHEMA public IS 'standard public schema';
 
 
 --
+-- Name: ajouter_parrain(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ajouter_parrain(p_code text) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v_parrain uuid;
+begin
+  select id into v_parrain from public.profils where code_parrainage = upper(trim(p_code)) and not exemple;
+  if v_parrain is null or v_parrain = auth.uid()
+    or not exists (select 1 from public.profils where id = auth.uid() and cree_le > now() - interval '7 days')
+    or exists (select 1 from public.parrainages where filleul_id = v_parrain and parrain_id = auth.uid())
+    or exists (select 1 from public.demandes where client_id = auth.uid() and etape = 'notee')
+    or exists (select 1 from public.artisans where user_id = auth.uid() and statut = 'valide')
+  then return false; end if;
+  insert into public.parrainages (filleul_id, parrain_id) values (auth.uid(), v_parrain) on conflict do nothing;
+  return found;
+end $$;
+
+
+--
+-- Name: artisans_a_verifier(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.artisans_a_verifier() RETURNS TABLE(id uuid, nom text, nom_complet text, telephone text, metier text, ville text, quartier text, experience smallint, presentation text, statut text, identite_verifiee boolean, metier_verifie boolean, references_verifiees boolean)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select a.id, a.nom, p.nom, p.telephone, a.metier, a.ville, coalesce(a.quartier, a.secteur), a.experience, a.presentation,
+    a.statut, a.identite_verifiee, a.metier_verifie, a.references_verifiees
+  from public.artisans a join public.profils p on p.id = a.user_id
+  where public.est_admin() and not a.exemple
+  order by a.statut <> 'en_attente', a.cree_le;
+$$;
+
+
+--
 -- Name: choisir_artisan(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -39,12 +77,13 @@ CREATE FUNCTION public.choisir_artisan(p_demande uuid, p_artisan uuid) RETURNS v
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $$
+declare v_exemple boolean;
 begin
-  if not exists (select 1 from public.artisans a join public.demandes d on d.id = p_demande
-    where a.id = p_artisan and a.statut = 'valide' and a.metier = d.metier and a.user_id <> d.client_id) then
-    raise exception 'Cet artisan ne peut pas être choisi pour cette demande';
-  end if;
-  update public.demandes set artisan_id = p_artisan, etape = 'artisan_choisi'
+  select a.exemple into v_exemple from public.artisans a join public.demandes d on d.id = p_demande
+    where a.id = p_artisan and a.statut = 'valide' and a.metier = d.metier and a.user_id <> d.client_id;
+  if v_exemple is null then raise exception 'Cet artisan ne peut pas être choisi pour cette demande'; end if;
+  -- Un artisan d'exemple accepte tout seul, pour pouvoir essayer le parcours.
+  update public.demandes set artisan_id = p_artisan, etape = case when v_exemple then 'acceptee' else 'artisan_choisi' end
     where id = p_demande and client_id = auth.uid() and etape = 'publiee';
   if not found then raise exception 'Demande introuvable ou déjà attribuée'; end if;
 end $$;
@@ -104,6 +143,37 @@ $$;
 
 
 --
+-- Name: mon_parrainage(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mon_parrainage() RETURNS TABLE(code text, inscrits integer, valides integer, trophee text, prochain text, seuil integer, visible boolean, peut_ajouter_parrain boolean)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  with n as (select count(*)::int as inscrits, count(valide_le)::int as valides
+    from public.parrainages where parrain_id = auth.uid())
+  select p.code_parrainage, n.inscrits, n.valides, public.trophee_de(p.id), s.trophee, s.seuil, p.classement_visible,
+    p.cree_le > now() - interval '7 days' and not exists (select 1 from public.parrainages where filleul_id = p.id)
+  from public.profils p cross join n
+  left join lateral (select trophee, seuil from public.paliers where seuil > n.valides order by rang limit 1) s on true
+  where p.id = auth.uid();
+$$;
+
+
+--
+-- Name: nom_court(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.nom_court(p_nom text) RETURNS text
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO ''
+    AS $$
+  select case when position(' ' in trim(p_nom)) = 0 then trim(p_nom)
+    else split_part(trim(p_nom), ' ', 1) || ' ' || upper(left(regexp_replace(trim(p_nom), '^.*\s', ''), 1)) || '.' end;
+$$;
+
+
+--
 -- Name: noter_artisan(uuid, integer, integer, integer, integer, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -119,6 +189,23 @@ begin
   if v_artisan is null then raise exception 'Seul un chantier terminé peut être noté, une seule fois'; end if;
   insert into public.notes (demande_id, artisan_id, qualite, ponctualite, prix_respecte, proprete, commentaire)
     values (p_demande, v_artisan, p_qualite, p_ponctualite, p_prix, p_proprete, coalesce(p_commentaire, ''));
+end $$;
+
+
+--
+-- Name: repondre_demande(uuid, boolean); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.repondre_demande(p_demande uuid, p_accepte boolean) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  update public.demandes set
+    etape = case when p_accepte then 'acceptee' else 'publiee' end,
+    artisan_id = case when p_accepte then artisan_id end
+  where id = p_demande and etape = 'artisan_choisi' and public.est_mon_profil_artisan(artisan_id);
+  if not found then raise exception 'Demande introuvable ou déjà traitée'; end if;
 end $$;
 
 
@@ -154,8 +241,55 @@ CREATE FUNCTION public.terminer_demande(p_demande uuid) RETURNS void
     AS $$
 begin
   update public.demandes set etape = 'terminee', terminee_le = now()
-    where id = p_demande and client_id = auth.uid() and etape = 'artisan_choisi' and artisan_id is not null;
-  if not found then raise exception 'Cette demande ne peut pas être terminée'; end if;
+    where id = p_demande and client_id = auth.uid() and etape = 'acceptee' and artisan_id is not null;
+  if not found then raise exception 'L''artisan doit d''abord accepter la demande'; end if;
+end $$;
+
+
+--
+-- Name: trophee_de(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.trophee_de(p_user uuid) RETURNS text
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select trophee from public.paliers
+  where seuil <= (select count(*) from public.parrainages where parrain_id = p_user and valide_le is not null)
+  order by rang desc limit 1;
+$$;
+
+
+--
+-- Name: valider_parrainage_artisan(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.valider_parrainage_artisan() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  if new.statut = 'valide' and old.statut <> 'valide' then
+    update public.parrainages set valide_le = now() where filleul_id = new.user_id and valide_le is null;
+  end if;
+  return null;
+end $$;
+
+
+--
+-- Name: valider_parrainage_client(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.valider_parrainage_client() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  update public.parrainages p set valide_le = now()
+  from public.demandes d, public.artisans a
+  where d.id = new.demande_id and a.id = new.artisan_id and not a.exemple
+    and p.filleul_id = d.client_id and p.valide_le is null and a.user_id <> p.parrain_id;
+  return null;
 end $$;
 
 
@@ -208,6 +342,7 @@ CREATE TABLE public.artisans (
     metier_verifie boolean DEFAULT false NOT NULL,
     references_verifiees boolean DEFAULT false NOT NULL,
     cree_le timestamp with time zone DEFAULT now() NOT NULL,
+    exemple boolean DEFAULT false NOT NULL,
     CONSTRAINT artisans_deplacement_dh_check CHECK (((deplacement_dh >= 0) AND (deplacement_dh <= 5000))),
     CONSTRAINT artisans_experience_check CHECK (((experience >= 0) AND (experience <= 60))),
     CONSTRAINT artisans_metier_check CHECK ((metier = ANY (ARRAY['Plombier'::text, 'Électricien'::text, 'Peintre'::text, 'Menuisier'::text, 'Maçon'::text, 'Carreleur'::text, 'Climatisation'::text, 'Serrurier'::text]))),
@@ -261,7 +396,9 @@ CREATE VIEW public.artisans_publics AS
     n.ponctualite,
     n.prix_respecte,
     n.proprete,
-    (round((((((15 * (a.identite_verifiee)::integer) + (15 * (a.metier_verifie)::integer)) + (10 * (a.references_verifiees)::integer)))::numeric + ((((60)::numeric * COALESCE(((((n.qualite + n.ponctualite) + n.prix_respecte) + n.proprete) / (4)::numeric), (0)::numeric)) / (5)::numeric) * LEAST((1)::numeric, ((n.nombre)::numeric / 10.0))))))::integer AS score
+    (round((((((15 * (a.identite_verifiee)::integer) + (15 * (a.metier_verifie)::integer)) + (10 * (a.references_verifiees)::integer)))::numeric + ((((60)::numeric * COALESCE(((((n.qualite + n.ponctualite) + n.prix_respecte) + n.proprete) / (4)::numeric), (0)::numeric)) / (5)::numeric) * LEAST((1)::numeric, ((n.nombre)::numeric / 10.0))))))::integer AS score,
+    a.exemple,
+    public.trophee_de(a.user_id) AS trophee
    FROM (public.artisans a
      CROSS JOIN LATERAL ( SELECT count(*) AS nombre,
             avg(notes.qualite) AS qualite,
@@ -291,6 +428,18 @@ CREATE VIEW public.avis_publics AS
 
 
 --
+-- Name: classement_parrains; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.classement_parrains AS
+SELECT
+    NULL::text AS nom,
+    NULL::integer AS valides,
+    NULL::text AS trophee,
+    NULL::boolean AS exemple;
+
+
+--
 -- Name: demandes; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -309,9 +458,34 @@ CREATE TABLE public.demandes (
     terminee_le timestamp with time zone,
     CONSTRAINT demandes_delai_check CHECK ((char_length(delai) <= 40)),
     CONSTRAINT demandes_description_check CHECK (((char_length(description) >= 3) AND (char_length(description) <= 500))),
-    CONSTRAINT demandes_etape_check CHECK ((etape = ANY (ARRAY['publiee'::text, 'artisan_choisi'::text, 'terminee'::text, 'notee'::text]))),
+    CONSTRAINT demandes_etape_check CHECK ((etape = ANY (ARRAY['publiee'::text, 'artisan_choisi'::text, 'acceptee'::text, 'terminee'::text, 'notee'::text]))),
     CONSTRAINT demandes_metier_check CHECK ((metier = ANY (ARRAY['Plombier'::text, 'Électricien'::text, 'Peintre'::text, 'Menuisier'::text, 'Maçon'::text, 'Carreleur'::text, 'Climatisation'::text, 'Serrurier'::text]))),
     CONSTRAINT demandes_ville_check CHECK ((ville = ANY (ARRAY['Agadir'::text, 'Casablanca'::text, 'Fès'::text, 'Marrakech'::text, 'Meknès'::text, 'Oujda'::text, 'Rabat'::text, 'Tanger'::text, 'Témara'::text])))
+);
+
+
+--
+-- Name: paliers; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.paliers (
+    trophee text NOT NULL,
+    rang smallint NOT NULL,
+    seuil integer NOT NULL,
+    CONSTRAINT paliers_seuil_check CHECK ((seuil > 0))
+);
+
+
+--
+-- Name: parrainages; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.parrainages (
+    filleul_id uuid NOT NULL,
+    parrain_id uuid NOT NULL,
+    cree_le timestamp with time zone DEFAULT now() NOT NULL,
+    valide_le timestamp with time zone,
+    CONSTRAINT parrainages_check CHECK ((filleul_id <> parrain_id))
 );
 
 
@@ -324,6 +498,9 @@ CREATE TABLE public.profils (
     nom text NOT NULL,
     telephone text NOT NULL,
     cree_le timestamp with time zone DEFAULT now() NOT NULL,
+    exemple boolean DEFAULT false NOT NULL,
+    code_parrainage text DEFAULT upper(substr(md5((gen_random_uuid())::text), 1, 7)) NOT NULL,
+    classement_visible boolean DEFAULT false NOT NULL,
     CONSTRAINT profils_nom_check CHECK (((char_length(nom) >= 2) AND (char_length(nom) <= 60))),
     CONSTRAINT profils_telephone_check CHECK ((telephone ~ '^\+?[0-9]{9,15}$'::text))
 );
@@ -370,6 +547,46 @@ ALTER TABLE ONLY public.notes
 
 
 --
+-- Name: paliers paliers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.paliers
+    ADD CONSTRAINT paliers_pkey PRIMARY KEY (trophee);
+
+
+--
+-- Name: paliers paliers_rang_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.paliers
+    ADD CONSTRAINT paliers_rang_key UNIQUE (rang);
+
+
+--
+-- Name: paliers paliers_seuil_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.paliers
+    ADD CONSTRAINT paliers_seuil_key UNIQUE (seuil);
+
+
+--
+-- Name: parrainages parrainages_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.parrainages
+    ADD CONSTRAINT parrainages_pkey PRIMARY KEY (filleul_id);
+
+
+--
+-- Name: profils profils_code_parrainage_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.profils
+    ADD CONSTRAINT profils_code_parrainage_key UNIQUE (code_parrainage);
+
+
+--
 -- Name: profils profils_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -413,10 +630,48 @@ CREATE INDEX notes_artisan ON public.notes USING btree (artisan_id);
 
 
 --
+-- Name: parrainages_parrain; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX parrainages_parrain ON public.parrainages USING btree (parrain_id) WHERE (valide_le IS NOT NULL);
+
+
+--
+-- Name: classement_parrains _RETURN; Type: RULE; Schema: public; Owner: -
+--
+
+CREATE OR REPLACE VIEW public.classement_parrains AS
+ SELECT public.nom_court(p.nom) AS nom,
+    (count(*))::integer AS valides,
+    public.trophee_de(p.id) AS trophee,
+    p.exemple
+   FROM (public.profils p
+     JOIN public.parrainages r ON (((r.parrain_id = p.id) AND (r.valide_le IS NOT NULL))))
+  WHERE p.classement_visible
+  GROUP BY p.id
+  ORDER BY p.exemple, (count(*)) DESC, (min(r.valide_le))
+ LIMIT 20;
+
+
+--
 -- Name: artisans artisans_modifies; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER artisans_modifies BEFORE UPDATE OF nom, metier ON public.artisans FOR EACH ROW EXECUTE FUNCTION public.revoir_artisan_modifie();
+
+
+--
+-- Name: artisans artisans_parrainage; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER artisans_parrainage AFTER UPDATE OF statut ON public.artisans FOR EACH ROW EXECUTE FUNCTION public.valider_parrainage_artisan();
+
+
+--
+-- Name: notes notes_parrainage; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER notes_parrainage AFTER INSERT ON public.notes FOR EACH ROW EXECUTE FUNCTION public.valider_parrainage_client();
 
 
 --
@@ -468,6 +723,22 @@ ALTER TABLE ONLY public.notes
 
 
 --
+-- Name: parrainages parrainages_filleul_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.parrainages
+    ADD CONSTRAINT parrainages_filleul_id_fkey FOREIGN KEY (filleul_id) REFERENCES public.profils(id) ON DELETE CASCADE;
+
+
+--
+-- Name: parrainages parrainages_parrain_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.parrainages
+    ADD CONSTRAINT parrainages_parrain_id_fkey FOREIGN KEY (parrain_id) REFERENCES public.profils(id) ON DELETE CASCADE;
+
+
+--
 -- Name: profils profils_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -515,6 +786,13 @@ CREATE POLICY "lire les demandes qui me concernent" ON public.demandes FOR SELEC
 
 
 --
+-- Name: paliers lire les paliers; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "lire les paliers" ON public.paliers FOR SELECT TO anon, authenticated USING (true);
+
+
+--
 -- Name: artisans lire sa fiche artisan; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -549,6 +827,18 @@ CREATE POLICY "modifier son profil" ON public.profils FOR UPDATE TO authenticate
 ALTER TABLE public.notes ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: paliers; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.paliers ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: parrainages; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.parrainages ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: profils; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -575,6 +865,24 @@ CREATE POLICY "supprimer une demande non attribuée" ON public.demandes FOR DELE
 GRANT USAGE ON SCHEMA public TO anon;
 GRANT USAGE ON SCHEMA public TO authenticated;
 GRANT USAGE ON SCHEMA public TO service_role;
+
+
+--
+-- Name: FUNCTION ajouter_parrain(p_code text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.ajouter_parrain(p_code text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.ajouter_parrain(p_code text) TO service_role;
+GRANT ALL ON FUNCTION public.ajouter_parrain(p_code text) TO authenticated;
+
+
+--
+-- Name: FUNCTION artisans_a_verifier(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.artisans_a_verifier() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.artisans_a_verifier() TO service_role;
+GRANT ALL ON FUNCTION public.artisans_a_verifier() TO authenticated;
 
 
 --
@@ -623,12 +931,40 @@ GRANT ALL ON FUNCTION public.est_mon_profil_artisan(p_artisan uuid) TO authentic
 
 
 --
+-- Name: FUNCTION mon_parrainage(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mon_parrainage() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.mon_parrainage() TO service_role;
+GRANT ALL ON FUNCTION public.mon_parrainage() TO authenticated;
+
+
+--
+-- Name: FUNCTION nom_court(p_nom text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.nom_court(p_nom text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.nom_court(p_nom text) TO service_role;
+GRANT ALL ON FUNCTION public.nom_court(p_nom text) TO anon;
+GRANT ALL ON FUNCTION public.nom_court(p_nom text) TO authenticated;
+
+
+--
 -- Name: FUNCTION noter_artisan(p_demande uuid, p_qualite integer, p_ponctualite integer, p_prix integer, p_proprete integer, p_commentaire text); Type: ACL; Schema: public; Owner: -
 --
 
 REVOKE ALL ON FUNCTION public.noter_artisan(p_demande uuid, p_qualite integer, p_ponctualite integer, p_prix integer, p_proprete integer, p_commentaire text) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.noter_artisan(p_demande uuid, p_qualite integer, p_ponctualite integer, p_prix integer, p_proprete integer, p_commentaire text) TO service_role;
 GRANT ALL ON FUNCTION public.noter_artisan(p_demande uuid, p_qualite integer, p_ponctualite integer, p_prix integer, p_proprete integer, p_commentaire text) TO authenticated;
+
+
+--
+-- Name: FUNCTION repondre_demande(p_demande uuid, p_accepte boolean); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.repondre_demande(p_demande uuid, p_accepte boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.repondre_demande(p_demande uuid, p_accepte boolean) TO service_role;
+GRANT ALL ON FUNCTION public.repondre_demande(p_demande uuid, p_accepte boolean) TO authenticated;
 
 
 --
@@ -646,6 +982,32 @@ GRANT ALL ON FUNCTION public.revoir_artisan_modifie() TO service_role;
 REVOKE ALL ON FUNCTION public.terminer_demande(p_demande uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.terminer_demande(p_demande uuid) TO service_role;
 GRANT ALL ON FUNCTION public.terminer_demande(p_demande uuid) TO authenticated;
+
+
+--
+-- Name: FUNCTION trophee_de(p_user uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.trophee_de(p_user uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.trophee_de(p_user uuid) TO service_role;
+GRANT ALL ON FUNCTION public.trophee_de(p_user uuid) TO anon;
+GRANT ALL ON FUNCTION public.trophee_de(p_user uuid) TO authenticated;
+
+
+--
+-- Name: FUNCTION valider_parrainage_artisan(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.valider_parrainage_artisan() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.valider_parrainage_artisan() TO service_role;
+
+
+--
+-- Name: FUNCTION valider_parrainage_client(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.valider_parrainage_client() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.valider_parrainage_client() TO service_role;
 
 
 --
@@ -754,6 +1116,15 @@ GRANT SELECT ON TABLE public.avis_publics TO authenticated;
 
 
 --
+-- Name: TABLE classement_parrains; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.classement_parrains TO service_role;
+GRANT SELECT ON TABLE public.classement_parrains TO anon;
+GRANT SELECT ON TABLE public.classement_parrains TO authenticated;
+
+
+--
 -- Name: TABLE demandes; Type: ACL; Schema: public; Owner: -
 --
 
@@ -804,6 +1175,22 @@ GRANT INSERT(delai) ON TABLE public.demandes TO authenticated;
 
 
 --
+-- Name: TABLE paliers; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.paliers TO service_role;
+GRANT SELECT ON TABLE public.paliers TO anon;
+GRANT SELECT ON TABLE public.paliers TO authenticated;
+
+
+--
+-- Name: TABLE parrainages; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.parrainages TO service_role;
+
+
+--
 -- Name: TABLE profils; Type: ACL; Schema: public; Owner: -
 --
 
@@ -830,6 +1217,13 @@ GRANT INSERT(nom),UPDATE(nom) ON TABLE public.profils TO authenticated;
 --
 
 GRANT INSERT(telephone),UPDATE(telephone) ON TABLE public.profils TO authenticated;
+
+
+--
+-- Name: COLUMN profils.classement_visible; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT UPDATE(classement_visible) ON TABLE public.profils TO authenticated;
 
 
 --
