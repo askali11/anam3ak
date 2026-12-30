@@ -32,7 +32,7 @@ Ouvrir `index.html` dans un navigateur. Aucune installation.
 - `supabase/tests/` : tests des droits d'accès et du score
 - `supabase/dump.sh` : rejoue les migrations en local, lance les tests et refait le dump
 
-L'application n'est pas encore reliée à cette base.
+La base est installée sur Supabase (projet anam3ak, région Paris). L'application n'y est pas encore reliée.
 
 **Ne jamais mettre un dump des données dans ce dépôt.** Il est public, et les données contiennent des noms et des téléphones.
 
