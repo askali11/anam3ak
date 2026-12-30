@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" role="img" aria-label="Anam3ak : un artisan avec une cape qui brandit une clé">
+  <defs>
+    <clipPath id="disc"><circle cx="200" cy="210" r="176"/></clipPath>
+    <clipPath id="torso"><path d="M136 246Q200 206 264 246L274 400H126Z"/></clipPath>
+    <clipPath id="face"><path d="M152 138C152 92 248 92 248 138C248 188 226 208 200 208S152 188 152 138Z"/></clipPath>
+    <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffd257"/><stop offset="1" stop-color="#ffb21f"/></linearGradient>
+    <linearGradient id="steel" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#f4f6fb"/><stop offset="1" stop-color="#b4bdd3"/></linearGradient>
+  </defs>
+  <circle cx="200" cy="210" r="176" fill="url(#sun)"/>
+  <g clip-path="url(#disc)">
+    <path d="M146 232C96 256 84 318 14 356L60 420H350L388 330C330 318 306 262 256 232Z" fill="#e4492b"/>
+    <path d="M146 232C120 270 118 330 84 400H140V240ZM256 232C284 280 296 330 340 400H262V240Z" fill="#b93319"/>
+    <!-- bras posé sur la hanche -->
+    <path d="M150 262L98 316L140 352" fill="none" stroke="#1b2cab" stroke-width="38" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M136 246Q200 206 264 246L274 400H126Z" fill="#2c41e0"/>
+    <g clip-path="url(#torso)">
+      <path d="M222 200H290V400H234Z" fill="#1b2cab"/>
+      <!-- ceinture et outils -->
+      <rect x="110" y="338" width="180" height="24" fill="#6b3a1e"/>
+      <rect x="184" y="334" width="32" height="32" rx="5" fill="#ffd257"/>
+      <rect x="192" y="342" width="16" height="16" rx="2" fill="#6b3a1e"/>
+    </g>
+    <circle cx="144" cy="350" r="18" fill="#d8965f"/>
+    <g transform="rotate(8 246 340)">
+      <rect x="241" y="306" width="11" height="60" rx="4" fill="#a9622f"/>
+      <path d="M226 292H258Q270 292 272 304H258V310H226Z" fill="url(#steel)"/>
+    </g>
+  </g>
+  <!-- cou et tête -->
+  <path d="M178 186H222V226Q200 246 178 226Z" fill="#b87443"/>
+  <path d="M170 224L200 250L230 224L242 232L204 276H196L158 232Z" fill="#fff"/>
+  <circle cx="151" cy="150" r="12" fill="#b87443"/><circle cx="249" cy="150" r="12" fill="#b87443"/>
+  <path d="M152 138C152 92 248 92 248 138C248 188 226 208 200 208S152 188 152 138Z" fill="#d8965f"/>
+  <g clip-path="url(#face)">
+    <path d="M148 146C160 152 164 170 176 168Q200 156 224 168C236 170 240 152 252 146V214H148Z" fill="#221c2b"/>
+    <path d="M181 177Q200 184 219 177Q214 194 200 194T181 177Z" fill="#fff"/>
+  </g>
+  <path d="M146 142C138 92 166 72 196 80C222 62 262 84 254 142C246 134 244 122 238 114C214 122 184 118 168 108C158 118 156 132 146 142Z" fill="#221c2b"/>
+  <path d="M170 130Q180 124 189 130M211 130Q220 124 230 130" fill="none" stroke="#221c2b" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="181" cy="143" r="5" fill="#221c2b"/><circle cx="219" cy="143" r="5" fill="#221c2b"/>
+  <path d="M200 144Q208 158 197 159" fill="none" stroke="#b87443" stroke-width="5" stroke-linecap="round"/>
+  <!-- badge vérifié -->
+  <circle cx="166" cy="296" r="17" fill="#fff"/>
+  <path d="M158 296L164 303L175 290" fill="none" stroke="#2c41e0" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- bras levé avec la clé -->
+  <path d="M300 245L316 240L318 176" fill="none" stroke="#fff" stroke-width="48" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M248 262L316 240L318 176" fill="none" stroke="#2c41e0" stroke-width="38" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(318 140) rotate(10)">
+    <path d="M-10 -72H10V44A10 10 0 0 1 -10 44Z" fill="url(#steel)"/>
+    <path d="M-13 -122V-94L0 -86L13 -94V-122A32 32 0 1 1 -13 -122Z" fill="url(#steel)"/>
+    <rect x="-22" y="-14" width="44" height="40" rx="17" fill="#d8965f"/>
+    <path d="M-14 -1H10M-14 12H10" stroke="#b87443" stroke-width="4" stroke-linecap="round"/>
+  </g>
+</svg>

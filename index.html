@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Anam3ak</title>
+<meta name="claude:search" content="Anam3ak, application web pour chercher et qualifier des artisans au Maroc : recherche par métier et ville, score de confiance, demandes de travaux et notes après chantier. Bleu Majorelle et jaune, mascotte bricoleur avec une cape. Annuaire d'artisans, marketplace de services, prototype avec profils d'exemple.">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#11132b);--ink:light-dark(#17193a,#f1f2ff);--soft:light-dark(#50547a,#b9bddf);--line:light-dark(#d5d8ee,#34395f);--panel:light-dark(#eef0ff,#1c2044);--blue:#2c41e0;--link:light-dark(#2c41e0,#9fabff);--sun:#ffc233;--red:light-dark(#c23a1e,#ff8a70)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Readex Pro",system-ui,sans-serif;overflow-x:clip;padding-bottom:76px}
+h1,h2,h3,p{margin:0}h1,h2{line-height:1.1;font-weight:700;text-wrap:balance}h2{font-size:clamp(26px,4vw,38px)}h3{font-size:18px;line-height:1.3}
+.wrap{width:min(1160px,100% - 32px);margin-inline:auto}
+button,input,select,textarea{font:inherit;color:inherit}
+input:not([type=checkbox]),select,textarea{width:100%;min-height:48px;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg)}
+label{display:grid;gap:5px;font-weight:500;font-size:15px}
+.btn{min-height:48px;padding:10px 20px;border:0;border-radius:10px;background:var(--blue);color:#fff;font-weight:700;cursor:pointer}
+.btn.alt{background:none;color:var(--link);border:1.5px solid currentColor}
+:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+.note{font-size:14px;color:var(--soft)}[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{background:var(--blue);color:#fff}
+.bar{display:flex;align-items:center;gap:10px;padding-block:12px}
+.bar img{width:46px;height:46px}.bar b{font-size:23px;line-height:1}.bar span{font-size:15px;opacity:.9}
+nav{position:fixed;inset:auto 0 0;z-index:5;display:grid;grid-template-columns:repeat(4,1fr);background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0)}
+nav a{display:grid;place-items:center;min-height:60px;padding:6px 4px;text-align:center;font-size:13px;line-height:1.2;color:var(--soft);text-decoration:none;font-weight:500}
+nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var(--link)}
+@media(min-width:760px){body{padding-bottom:0}nav{position:static;display:flex;margin-left:auto;background:none;border:0}nav a{color:#fff;font-size:15px;min-height:44px;padding:6px 14px}nav a[aria-current]{color:#fff;box-shadow:inset 0 -3px var(--sun)}}
+</style>
+<header class="top"><div class="wrap bar">
+  <img src="logo.svg" alt=""><b>Anam3ak</b><span lang="ar" dir="rtl">أنا معاك</span>
+  <nav aria-label="Principal"><a href="#artisans">Chercher</a><a href="#demandes">Mes demandes</a><a href="#inscription">Je suis artisan</a><a href="#confiance">Le score</a></nav>
+</div></header>
+
+<main>
+<section id="v-artisans">
+<style>
+.hero{background:var(--blue);color:#fff;overflow:hidden}
+.hero .wrap{display:grid;gap:6px 32px;padding-block:12px 28px}
+.hero h1{font-size:clamp(33px,5.6vw,56px)}.hero p{margin-top:12px;max-width:44ch}
+.hero img{width:min(300px,72vw);justify-self:center}
+.find{display:grid;gap:12px;background:var(--bg);color:var(--ink);padding:16px;border-radius:16px}
+@media(min-width:760px){.hero .wrap{grid-template-columns:1.25fr 1fr;align-items:center;padding-block:28px 44px}.hero img{width:100%;max-width:400px;grid-row:1/3;grid-column:2}.hero .find{align-self:start;margin-top:14px;grid-template-columns:1fr 1fr}.find .btn{grid-column:1/-1}}
+.cats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding-block:24px 8px}
+.cats button{display:grid;justify-items:center;align-content:start;gap:6px;min-height:84px;padding:12px 2px;border:0;border-radius:12px;background:var(--panel);font-size:13px;font-weight:500;cursor:pointer}
+.cats svg{width:30px;height:30px;fill:none;stroke:var(--link);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.cats [aria-pressed=true]{background:var(--sun);color:#17193a}.cats [aria-pressed=true] svg{stroke:#17193a}
+@media(min-width:900px){.cats{grid-template-columns:repeat(8,1fr)}}
+.tools{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-block:24px 6px}.tools h2{flex:1 1 260px}
+.tools select{width:auto}.check{display:flex;align-items:center;gap:9px;min-height:44px}.check input{width:22px;height:22px;accent-color:var(--blue);flex:none}
+.list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:14px;margin-block:16px 44px}
+.card{display:grid;grid-template-columns:1fr auto;gap:12px;align-content:space-between;padding:16px;border:1.5px solid var(--line);border-radius:16px}
+.score{width:66px;height:66px;border-radius:50%;display:grid;place-content:center;text-align:center;background:var(--sun);color:#17193a;font-weight:700;font-size:23px;line-height:1}
+.score small{font-size:13px;font-weight:500}.score.low{background:var(--panel);color:var(--ink)}.score.new{font-size:14px}
+.ver{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px;list-style:none;margin:0;padding:0}.ver .no{color:var(--soft)}.ver .ok{color:var(--link);font-weight:500}
+.card .btn{grid-column:1/-1}.empty{padding:26px 20px;background:var(--panel);border-radius:16px;display:grid;gap:12px;justify-items:start}
+</style>
+<div class="hero"><div class="wrap">
+  <div><h1>Un artisan sérieux, près de chez vous</h1><p>Identité contrôlée, savoir-faire vérifié et notes données seulement après un vrai chantier.</p></div>
+  <img src="logo.svg" alt="Mascotte Anam3ak : un bricoleur avec une cape qui brandit une clé">
+  <form class="find" id="find">
+    <label>Métier<select id="f-metier"></select></label>
+    <label>Ville<select id="f-ville"></select></label>
+    <button class="btn">Voir les artisans</button>
+  </form>
+</div></div>
+<div class="wrap">
+  <div class="cats" id="cats" role="group" aria-label="Métiers"></div>
+  <div class="tools" id="res"><h2 id="count" aria-live="polite"></h2>
+    <label class="check"><input type="checkbox" id="f-verif">Entièrement vérifiés</label>
+    <select id="f-tri" aria-label="Trier"><option value="score">Meilleur score</option><option value="n">Plus de chantiers notés</option><option value="prix">Déplacement le moins cher</option></select>
+  </div>
+  <p class="note">Prototype : les artisans, notes et tarifs affichés sont des exemples inventés.</p>
+  <div class="list" id="list"></div>
+</div>
+</section>
+
+<section id="v-demandes" hidden>
+<style>
+.page{padding-block:32px 48px;display:grid;gap:20px}.page>*{max-width:760px;width:100%}
+.form{display:grid;gap:14px;padding:18px;background:var(--panel);border-radius:16px}
+@media(min-width:600px){.form{grid-template-columns:1fr 1fr}.form .full{grid-column:1/-1}}
+.req{display:grid;gap:10px;padding:16px;border:1.5px solid var(--line);border-radius:16px}
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;font-size:13px;line-height:1.25}.steps span{border-top:5px solid var(--line);padding-top:6px;color:var(--soft)}.steps .on{border-color:var(--link);color:var(--ink);font-weight:500}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+</style>
+<div class="wrap page">
+  <h2>Mes demandes</h2>
+  <div id="reqs" style="display:grid;gap:14px"></div>
+  <form class="form" id="ask">
+    <h3 class="full">Publier une demande</h3>
+    <label>Métier<select id="a-metier" required></select></label>
+    <label>Ville<select id="a-ville" required></select></label>
+    <label class="full">Le problème<textarea id="a-texte" rows="3" required maxlength="500" placeholder="Fuite sous l'évier de la cuisine depuis hier"></textarea></label>
+    <label class="full">Quand ?<select id="a-quand"><option>Urgent, aujourd'hui</option><option>Cette semaine</option><option>Ce mois-ci</option><option>Je ne suis pas pressé</option></select></label>
+    <button class="btn full">Publier la demande</button>
+  </form>
+</div></section>
+
+<section id="v-inscription" hidden><div class="wrap page">
+  <h2>Montrez votre sérieux, gagnez des clients</h2>
+  <p>Créez votre profil. Il apparaît comme « Nouveau » jusqu'à la vérification de vos justificatifs et vos premiers chantiers notés.</p>
+  <form class="form" id="join">
+    <label>Nom affiché<input id="j-nom" required maxlength="40" autocomplete="name"></label>
+    <label>Téléphone<input id="j-tel" type="tel" required pattern="(\+212|0)[ ]?[5-7]([ ]?[0-9]){8}" placeholder="06 00 00 00 00" title="Numéro marocain, par exemple 06 00 00 00 00"></label>
+    <label>Métier<select id="j-metier" required></select></label>
+    <label>Ville<select id="j-ville" required></select></label>
+    <label>Années d'expérience<input id="j-exp" type="number" min="0" max="60" required></label>
+    <label>Déplacement (DH)<input id="j-prix" type="number" min="0" max="5000" required></label>
+    <label class="full">Votre travail en quelques mots<textarea id="j-bio" rows="3" maxlength="300"></textarea></label>
+    <button class="btn full">Créer mon profil</button>
+    <p class="note full">Prototype : le profil reste sur cet appareil, rien n'est envoyé.</p>
+  </form>
+</div></section>
+
+<section id="v-confiance" hidden>
+<style>
+.pts{display:grid;gap:14px}.pt{display:grid;grid-template-columns:1fr auto;gap:4px 12px}.pt b:last-of-type{font-size:22px}.track{grid-column:1/-1;height:14px;border-radius:7px;background:var(--panel);overflow:hidden}.track i{display:block;height:100%;background:var(--sun)}
+</style>
+<div class="wrap page">
+  <h2>Un score sur 100, que personne ne peut acheter</h2>
+  <p>40 points viennent des vérifications, 60 points des clients. Avec moins de 10 chantiers notés, les points clients sont réduits en proportion : trois bonnes notes ne suffisent pas à passer devant un artisan éprouvé.</p>
+  <div class="pts" id="pts"></div>
+  <h3>Comment une note est donnée</h3>
+  <p>Le client choisit l'artisan, l'artisan intervient, le client déclare les travaux terminés, puis il note quatre points : qualité, ponctualité, respect du prix et propreté. Sans chantier terminé, pas de note.</p>
+</div></section>
+</main>
+
+<style>
+dialog{width:min(620px,100% - 20px);max-height:92dvh;overflow:auto;padding:20px;border:0;border-radius:18px;background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:#0b0d28b3}
+.d{display:grid;gap:16px}.dh{display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:center}
+.x{width:44px;height:44px;border:0;border-radius:50%;background:var(--panel);font-size:22px;line-height:1;cursor:pointer}
+.rate{border:0;padding:0;margin:0}.rate legend{padding:0 0 4px;font-weight:500}
+.rate div{display:flex;gap:4px}.rate button{width:44px;height:44px;border:1.5px solid var(--line);border-radius:10px;background:none;font-weight:700;cursor:pointer}.rate [aria-pressed=true]{background:var(--sun);color:#17193a;border-color:var(--sun)}
+.said{border-top:1px solid var(--line);padding-top:10px;overflow-wrap:anywhere}
+#toast{position:fixed;left:50%;bottom:88px;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);padding:12px 18px;border-radius:12px;background:#17193a;color:#fff;z-index:9;border:1px solid #6d74b8}
+</style>
+<dialog id="dlg" aria-labelledby="dt"><div id="dbody" class="d"></div></dialog>
+<div id="toast" role="status" hidden></div>
+
+<script src="app.js"></script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
