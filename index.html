@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Anam3ak</title>
-<meta name="claude:search" content="Anam3ak, application web pour chercher et qualifier des artisans au Maroc : recherche par métier et ville, score de confiance, demandes de travaux et notes après chantier. Bleu Majorelle et jaune, mascotte bricoleur avec une cape. Annuaire d'artisans, marketplace de services, prototype avec profils d'exemple.">
+<meta name="claude:search" content="Anam3ak, application web pour chercher et qualifier des artisans au Maroc : recherche par métier, ville et quartier de Casablanca ou Rabat, score de confiance, demandes de travaux et notes après chantier. Bleu Majorelle et jaune, mascotte bricoleur avec une cape. Annuaire d'artisans, marketplace de services, prototype avec profils d'exemple.">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@400;500;700&display=swap">
 <style>
@@ -47,7 +47,7 @@ nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var
 .hero h1{font-size:clamp(33px,5.6vw,56px)}.hero p{margin-top:12px;max-width:44ch}
 .hero img{width:min(300px,72vw);justify-self:center}
 .find{display:grid;gap:12px;background:var(--bg);color:var(--ink);padding:16px;border-radius:16px}
-@media(min-width:760px){.hero .wrap{grid-template-columns:1.25fr 1fr;align-items:center;padding-block:28px 44px}.hero img{width:100%;max-width:400px;grid-row:1/3;grid-column:2}.hero .find{align-self:start;margin-top:14px;grid-template-columns:1fr 1fr}.find .btn{grid-column:1/-1}}
+@media(min-width:760px){.hero .wrap{grid-template-columns:1.25fr 1fr;align-items:center;padding-block:28px 44px}.hero img{width:100%;max-width:400px;grid-row:1/3;grid-column:2}.hero .find{align-self:start;margin-top:14px;grid-template-columns:1fr 1fr}.find .btn,.find .full{grid-column:1/-1}}
 .cats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding-block:24px 8px}
 .cats button{display:grid;justify-items:center;align-content:start;gap:6px;min-height:84px;padding:12px 2px;border:0;border-radius:12px;background:var(--panel);font-size:13px;font-weight:500;cursor:pointer}
 .cats svg{width:30px;height:30px;fill:none;stroke:var(--link);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -68,6 +68,7 @@ nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var
   <form class="find" id="find">
     <label>Métier<select id="f-metier"></select></label>
     <label>Ville<select id="f-ville"></select></label>
+    <label class="full" hidden>Quartier<select id="f-quartier"></select></label>
     <button class="btn">Voir les artisans</button>
   </form>
 </div></div>
@@ -77,6 +78,7 @@ nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var
     <label class="check"><input type="checkbox" id="f-verif">Entièrement vérifiés</label>
     <select id="f-tri" aria-label="Trier"><option value="score">Meilleur score</option><option value="n">Plus de chantiers notés</option><option value="prix">Déplacement le moins cher</option></select>
   </div>
+  <p id="proche"></p>
   <p class="note">Prototype : les artisans, notes et tarifs affichés sont des exemples inventés.</p>
   <div class="list" id="list"></div>
 </div>
@@ -98,6 +100,7 @@ nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var
     <h3 class="full">Publier une demande</h3>
     <label>Métier<select id="a-metier" required></select></label>
     <label>Ville<select id="a-ville" required></select></label>
+    <label class="full" hidden>Quartier<select id="a-quartier"></select></label>
     <label class="full">Le problème<textarea id="a-texte" rows="3" required maxlength="500" placeholder="Fuite sous l'évier de la cuisine depuis hier"></textarea></label>
     <label class="full">Quand ?<select id="a-quand"><option>Urgent, aujourd'hui</option><option>Cette semaine</option><option>Ce mois-ci</option><option>Je ne suis pas pressé</option></select></label>
     <button class="btn full">Publier la demande</button>
@@ -112,6 +115,7 @@ nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var
     <label>Téléphone<input id="j-tel" type="tel" required pattern="(\+212|0)[ ]?[5-7]([ ]?[0-9]){8}" placeholder="06 00 00 00 00" title="Numéro marocain, par exemple 06 00 00 00 00"></label>
     <label>Métier<select id="j-metier" required></select></label>
     <label>Ville<select id="j-ville" required></select></label>
+    <label class="full" hidden>Quartier<select id="j-quartier"></select></label>
     <label>Années d'expérience<input id="j-exp" type="number" min="0" max="60" required></label>
     <label>Déplacement (DH)<input id="j-prix" type="number" min="0" max="5000" required></label>
     <label class="full">Votre travail en quelques mots<textarea id="j-bio" rows="3" maxlength="300"></textarea></label>
@@ -146,6 +150,7 @@ dialog::backdrop{background:#0b0d28b3}
 <dialog id="dlg" aria-labelledby="dt"><div id="dbody" class="d"></div></dialog>
 <div id="toast" role="status" hidden></div>
 
+<script src="quartiers.js"></script>
 <script src="app.js"></script>
 <script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
 </body>

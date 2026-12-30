@@ -4,7 +4,7 @@ Application web pour chercher et qualifier les artisans au Maroc.
 
 ## Ce que fait cette première version
 
-- Recherche par métier et par ville, avec tri et filtre « entièrement vérifiés »
+- Recherche par métier, par ville et par quartier (Casablanca et Rabat), avec tri et filtre « entièrement vérifiés »
 - Score de confiance sur 100 : 40 points de vérifications, 60 points de notes clients
 - Publication d'une demande de travaux et choix d'un artisan
 - Note possible seulement après un chantier déclaré terminé
@@ -21,5 +21,6 @@ Ouvrir `index.html` dans un navigateur. Aucune installation.
 ## Fichiers
 
 - `index.html` : pages et styles
+- `quartiers.js` : quartiers de Casablanca et Rabat, par arrondissement (à compléter si besoin)
 - `app.js` : données d'exemple, calcul du score, interactions
 - `logo.svg` : logo

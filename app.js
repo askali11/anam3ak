@@ -17,6 +17,7 @@ const VILLES = ['Agadir','Casablanca','Fès','Marrakech','Meknès','Oujda','Raba
 const VERIFS = {id: ['Identité', 15], metier: ['Métier', 15], ref: ['Références', 10]};
 const CRITERES = ['Qualité', 'Ponctualité', 'Prix respecté', 'Propreté'];
 
+const ZONES = {e1: {arr: 'Hay Hassani', quartier: 'Oulfa'}, e2: {arr: 'Sidi Moumen', quartier: 'Hay Anassi'}, e3: {arr: 'Maârif', quartier: 'Derb Ghallef'}, e4: {arr: 'Yacoub El Mansour', quartier: 'Hay El Fath'}, e8: {arr: 'Aïn Chock', quartier: 'Sidi Maârouf'}, e10: {arr: 'Agdal-Ryad', quartier: 'Agdal'}};
 // Profils d'exemple : [id, nom, métier, ville, expérience, déplacement, vérifs, nb notes, moyennes par critère]
 const EXEMPLES = [
   ['e1','Youssef B.','Plombier','Casablanca',14,150,['id','metier','ref'],42,[4.8,4.6,4.7,4.5]],
@@ -31,7 +32,7 @@ const EXEMPLES = [
   ['e10','Driss F.','Serrurier','Rabat',12,150,['id','metier','ref'],25,[4.7,4.6,4.1,4.8]],
   ['e11','Abdellah H.','Plombier','Meknès',10,100,['id','metier'],16,[4.4,4.0,4.5,4.2]],
   ['e12','Karim N.','Peintre','Oujda',3,80,[],4,[4.0,3.5,4.2,3.7]]
-].map(([id,nom,metier,ville,exp,prix,verifs,n,notes]) => ({id,nom,metier,ville,exp,prix,verifs,n,notes,bio:'',exemple:true}));
+].map(([id,nom,metier,ville,exp,prix,verifs,n,notes]) => ({id,nom,metier,ville,exp,prix,verifs,n,notes,bio:'',exemple:true,...ZONES[id]}));
 
 // ---------- État, gardé dans ce navigateur ----------
 // À remplacer par des appels serveur quand le backend existera.
@@ -53,6 +54,19 @@ function bilan(a) {
   return {n, notes, moy, avis, score: Math.round(verif + 60 * moy / 5 * Math.min(1, n / 10))};
 }
 
+// ---------- Quartiers ----------
+// La valeur du menu est « arrondissement|quartier » ; un quartier vide veut dire tout l'arrondissement.
+const zone = p => { const [arr = '', quartier = ''] = $(p + '-quartier').value.split('|'); return {arr, quartier}; };
+const lieu = x => [x.quartier || x.arr, x.ville].filter(Boolean).join(', ');
+// 0 : même quartier, 1 : même arrondissement, 2 : ailleurs dans la ville, 3 : autre ville
+const distance = (a, z) => a.ville !== z.ville ? 3 : !z.arr ? 0 : a.arr !== z.arr ? 2 : !z.quartier || a.quartier === z.quartier ? 0 : 1;
+function menuQuartier(p) {
+  const s = $(p + '-quartier'), arr = QUARTIERS[$(p + '-ville').value];
+  s.parentNode.hidden = !arr; s.required = !!arr && p !== 'f';
+  s.innerHTML = !arr ? '<option value=""></option>' : `<option value="">${p === 'f' ? 'Tous les quartiers' : 'Choisir'}</option>` + Object.entries(arr).map(([a, l]) =>
+    `<optgroup label="${a}"><option value="${a}|">${p === 'f' ? 'Tout ' + a : a + ', autre quartier'}</option>${l.map(q => `<option value="${a}|${q}">${q}</option>`).join('')}</optgroup>`).join('');
+}
+
 // ---------- Rendu ----------
 const fr = x => x.toFixed(1).replace('.', ',');
 const pastille = (a, b) => b.n || a.verifs.length
@@ -62,14 +76,16 @@ const verifs = a => `<ul class="ver">${Object.entries(VERIFS).map(([k, [nom]]) =
   ? `<li class="ok">✓ ${nom}</li>` : `<li class="no">${nom} non vérifié${k === 'metier' ? '' : k === 'id' ? 'e' : 'es'}</li>`).join('')}</ul>`;
 
 function liste() {
-  const m = $('f-metier').value, v = $('f-ville').value, tri = $('f-tri').value;
+  const m = $('f-metier').value, v = $('f-ville').value, tri = $('f-tri').value, z = {ville: v, ...zone('f')};
+  const pres = a => z.arr ? distance(a, z) : 0;
   const r = tous().filter(a => (!m || a.metier === m) && (!v || a.ville === v) && (!$('f-verif').checked || a.verifs.length === 3))
     .map(a => [a, bilan(a)])
-    .sort(([a, x], [b, y]) => tri === 'prix' ? a.prix - b.prix : tri === 'n' ? y.n - x.n : y.score - x.score);
+    .sort(([a, x], [b, y]) => pres(a) - pres(b) || (tri === 'prix' ? a.prix - b.prix : tri === 'n' ? y.n - x.n : y.score - x.score));
+  $('proche').textContent = z.arr ? `Les plus proches de ${z.quartier || z.arr} d'abord` : '';
   $('count').textContent = `${r.length} artisan${r.length > 1 ? 's' : ''}${v ? ' à ' + v : ''}`;
   $('list').innerHTML = r.map(([a, b]) => `<article class="card">
-    <div><h3>${esc(a.nom)}</h3><p>${esc(a.metier)}, ${esc(a.ville)}</p>
-    <p class="note">${b.n ? `${fr(b.moy)}/5 sur ${b.n} chantier${b.n > 1 ? 's' : ''}` : 'Pas encore noté'}. Déplacement ${a.prix} DH</p></div>
+    <div><h3>${esc(a.nom)}</h3><p>${esc(a.metier)}, ${esc(lieu(a))}</p>
+    ${z.arr ? `<p><b>${[z.quartier ? 'Dans votre quartier' : 'Dans votre arrondissement', 'Même arrondissement', 'Ailleurs à ' + v][pres(a)]}</b></p>` : ''}<p class="note">${b.n ? `${fr(b.moy)}/5 sur ${b.n} chantier${b.n > 1 ? 's' : ''}` : 'Pas encore noté'}. Déplacement ${a.prix} DH</p></div>
     ${pastille(a, b)}${verifs(a)}<button class="btn alt" data-voir="${a.id}">Voir le profil</button></article>`).join('')
     || '<div class="empty"><h3>Aucun artisan pour cette recherche</h3><p>Publiez votre demande ou élargissez les filtres.</p><button class="btn" data-reset>Effacer les filtres</button></div>';
   $('cats').innerHTML = Object.entries(METIERS).map(([nom, d]) =>
@@ -83,7 +99,7 @@ function demandes() {
     const act = d.etape === 0 ? `<button class="btn" data-match="${d.id}">Voir les artisans disponibles</button>`
       : d.etape === 1 ? `<button class="btn" data-fini="${d.id}">Les travaux sont terminés</button>`
       : d.etape === 2 ? `<button class="btn" data-noter="${d.id}">Noter ${esc(a?.nom)}</button>` : '';
-    return `<article class="req"><h3>${esc(d.metier)}, ${esc(d.ville)}</h3><p style="overflow-wrap:anywhere">${esc(d.texte)}</p>
+    return `<article class="req"><h3>${esc(d.metier)}, ${esc(lieu(d))}</h3><p style="overflow-wrap:anywhere">${esc(d.texte)}</p>
       <p class="note">${esc(d.quand)}${a ? `. Artisan : ${esc(a.nom)}` : ''}</p>
       <div class="steps">${ETAPES.map((e, i) => `<span class="${i <= d.etape ? 'on' : ''}">${e}</span>`).join('')}</div>
       <div class="row">${act}<button class="btn alt" data-suppr="${d.id}">Supprimer</button></div></article>`;
@@ -101,7 +117,7 @@ const tete = (gauche, titre, sous) => `<div class="dh">${gauche}<div><h2 id="dt"
 
 function profil(id) {
   const a = trouve(id), b = bilan(a);
-  ouvre(tete(pastille(a, b), esc(a.nom), `${esc(a.metier)}, ${esc(a.ville)}. ${a.exp} ans d'expérience`)
+  ouvre(tete(pastille(a, b), esc(a.nom), `${esc(a.metier)}, ${esc(lieu(a))}. ${a.exp} ans d'expérience`)
     + (a.bio ? `<p style="overflow-wrap:anywhere">${esc(a.bio)}</p>` : '') + verifs(a)
     + (b.n ? `<div class="pts">${CRITERES.map((c, i) => barre(c, fr(b.notes[i]), b.notes[i] * 20)).join('')}</div>` : '<p>Pas encore de chantier noté.</p>')
     + b.avis.filter(v => v.texte).map(v => `<div class="said"><b>${fr(v.notes.reduce((s, x) => s + x) / 4)}/5</b><p>${esc(v.texte)}</p></div>`).join('')
@@ -112,9 +128,9 @@ function profil(id) {
 function choisir(did) {
   const d = state.demandes.find(x => x.id === did);
   const r = tous().filter(a => a.metier === d.metier).map(a => [a, bilan(a)])
-    .sort(([a, x], [b, y]) => (b.ville === d.ville) - (a.ville === d.ville) || y.score - x.score);
-  ouvre(tete('<span></span>', `${esc(d.metier)} pour votre demande`, `${esc(d.ville)} d'abord, puis les autres villes`)
-    + r.map(([a, b]) => `<div class="card"><div><h3>${esc(a.nom)}</h3><p>${esc(a.ville)}. Déplacement ${a.prix} DH</p></div>${pastille(a, b)}<button class="btn" data-prend="${a.id}" data-dem="${did}">Choisir</button></div>`).join(''));
+    .sort(([a, x], [b, y]) => distance(a, d) - distance(b, d) || y.score - x.score);
+  ouvre(tete('<span></span>', `${esc(d.metier)} pour votre demande`, `${esc(lieu(d))} : les plus proches d'abord`)
+    + r.map(([a, b]) => `<div class="card"><div><h3>${esc(a.nom)}</h3><p>${esc(lieu(a))}. Déplacement ${a.prix} DH</p></div>${pastille(a, b)}<button class="btn" data-prend="${a.id}" data-dem="${did}">Choisir</button></div>`).join(''));
 }
 
 let notes = [];
@@ -148,7 +164,7 @@ document.addEventListener('click', e => {
   if ('ferme' in d) dlg.close();
   else if (d.voir) profil(d.voir);
   else if (d.cat) { $('f-metier').value = $('f-metier').value === d.cat ? '' : d.cat; liste(); $('cats').querySelector(`[data-cat="${d.cat}"]`).focus(); }
-  else if ('reset' in d) { $('f-metier').value = $('f-ville').value = ''; $('f-verif').checked = false; liste(); }
+  else if ('reset' in d) { $('f-metier').value = $('f-ville').value = ''; menuQuartier('f'); $('f-verif').checked = false; liste(); }
   else if (d.match) choisir(d.match);
   else if (d.prend) { Object.assign(dem(d.dem), {artisan: d.prend, etape: 1}); maj(); dlg.close(); toast('Artisan choisi'); }
   else if (d.fini) { dem(d.fini).etape = 2; maj(); noter(d.fini); }
@@ -163,12 +179,12 @@ document.addEventListener('submit', e => {
   e.preventDefault(); const f = e.target;
   if (f.id === 'find') { liste(); $('res').scrollIntoView({block: 'start'}); }
   if (f.id === 'ask') {
-    state.demandes.unshift({id: uid(), metier: $('a-metier').value, ville: $('a-ville').value, texte: $('a-texte').value.trim(), quand: $('a-quand').value, etape: 0});
-    f.reset(); maj(); scrollTo(0, 0); choisir(state.demandes[0].id);
+    state.demandes.unshift({id: uid(), metier: $('a-metier').value, ville: $('a-ville').value, ...zone('a'), texte: $('a-texte').value.trim(), quand: $('a-quand').value, etape: 0});
+    f.reset(); menuQuartier('a'); maj(); scrollTo(0, 0); choisir(state.demandes[0].id);
   }
   if (f.id === 'devis') {
     const a = trouve(f.dataset.id);
-    state.demandes.unshift({id: uid(), metier: a.metier, ville: a.ville, texte: $('dv-texte').value.trim(), quand: 'Date à convenir', etape: 1, artisan: a.id});
+    state.demandes.unshift({id: uid(), metier: a.metier, ville: a.ville, arr: a.arr, quartier: a.quartier, texte: $('dv-texte').value.trim(), quand: 'Date à convenir', etape: 1, artisan: a.id});
     maj(); dlg.close(); location.hash = 'demandes'; toast('Demande enregistrée');
   }
   if (f.id === 'avis') {
@@ -178,18 +194,20 @@ document.addEventListener('submit', e => {
     d.etape = 3; maj(); dlg.close(); toast('Merci, le score est mis à jour');
   }
   if (f.id === 'join') {
-    const a = {id: uid(), nom: $('j-nom').value.trim(), tel: $('j-tel').value.trim(), metier: $('j-metier').value, ville: $('j-ville').value,
+    const a = {id: uid(), nom: $('j-nom').value.trim(), tel: $('j-tel').value.trim(), metier: $('j-metier').value, ville: $('j-ville').value, ...zone('j'),
       exp: +$('j-exp').value, prix: +$('j-prix').value, bio: $('j-bio').value.trim(), verifs: [], n: 0, notes: [0, 0, 0, 0]};
-    state.artisans.push(a); f.reset(); maj(); location.hash = 'artisans'; profil(a.id); toast('Profil créé');
+    state.artisans.push(a); f.reset(); menuQuartier('j'); maj(); location.hash = 'artisans'; profil(a.id); toast('Profil créé');
   }
 });
-['f-metier', 'f-ville', 'f-tri', 'f-verif'].forEach(i => $(i).addEventListener('change', liste));
+['f', 'a', 'j'].forEach(p => $(p + '-ville').addEventListener('change', () => menuQuartier(p)));
+['f-metier', 'f-ville', 'f-quartier', 'f-tri', 'f-verif'].forEach(i => $(i).addEventListener('change', liste));
 
 // ---------- Démarrage ----------
 const opts = (l, vide) => `<option value="">${vide}</option>` + l.map(x => `<option>${x}</option>`).join('');
 ['f', 'a', 'j'].forEach(p => {
   $(p + '-metier').innerHTML = opts(Object.keys(METIERS), p === 'f' ? 'Tous les métiers' : 'Choisir');
   $(p + '-ville').innerHTML = opts(VILLES, p === 'f' ? 'Tout le Maroc' : 'Choisir');
+  menuQuartier(p);
 });
 liste(); demandes(); route();
 }
