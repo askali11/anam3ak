@@ -70,11 +70,9 @@ nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var
     <h3 class="full">Créer un compte, client ou artisan</h3>
     <label>Nom complet<input id="s-nom" name="nom" required minlength="2" maxlength="60" autocomplete="name"></label>
     <label>E-mail<input id="s-email" name="email" type="email" required maxlength="200" placeholder="nom@exemple.com" autocomplete="email"></label>
-    <label>Numéro WhatsApp<input id="s-tel" name="tel" type="tel" required pattern="\+?[0-9][0-9 .\-]{8,18}" placeholder="06 00 00 00 00" title="Au moins 9 chiffres" autocomplete="tel"></label>
     <label>Mot de passe<input id="s-mdp" name="mdp" type="password" required minlength="8" autocomplete="new-password"></label>
     <label class="full">Code de parrainage, si vous en avez un<input id="s-parrain" name="parrain" maxlength="7" autocomplete="off"></label>
     <button class="btn full">Créer mon compte</button>
-    <p class="note full">Votre téléphone n'est montré qu'à l'artisan que vous choisissez, ou au client qui vous choisit, et aux administrateurs du site.</p>
   </form>
   <button class="btn alt" type="button" data-inscription id="bascule">Créer un compte</button>
 </div></section>
@@ -115,6 +113,7 @@ nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var
     <label class="full">Votre besoin<textarea id="a-texte" rows="3" required minlength="3" maxlength="500" placeholder="Fuite sous l'évier de la cuisine depuis hier"></textarea></label>
     <label>Quand ?<select id="a-quand"><option>Urgent, aujourd'hui</option><option>Cette semaine</option><option>Ce mois-ci</option><option>Je ne suis pas pressé</option></select></label>
     <label>Budget en DH, si vous en avez un<input id="a-budget" type="number" inputmode="numeric" min="1" max="10000000" placeholder="Facultatif"></label>
+    <label class="full" data-tel hidden>Votre téléphone<input id="a-tel" type="tel" disabled required pattern="\+?[0-9][0-9 .\-]{8,18}" placeholder="06 00 00 00 00" title="Au moins 9 chiffres" autocomplete="tel"><span class="note">Demandé une seule fois. Il n'est montré qu'à l'artisan que vous choisissez et à l'équipe d'Anam3ak.</span></label>
     <button class="btn">Publier ma demande</button>
     <p class="note full">Gratuit. Votre téléphone reste caché jusqu'à ce que vous choisissiez un artisan.</p>
   </form>
@@ -211,6 +210,7 @@ nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var
       <label>Années d'expérience<input id="j-exp" type="number" min="0" max="60" required></label>
       <label>Déplacement (DH)<input id="j-prix" type="number" min="0" max="5000" required></label>
       <label class="full">Votre travail en quelques mots<textarea id="j-bio" rows="3" maxlength="300"></textarea></label>
+      <label class="full" data-tel hidden>Votre téléphone<input id="j-tel" type="tel" disabled required pattern="\+?[0-9][0-9 .\-]{8,18}" placeholder="06 00 00 00 00" title="Au moins 9 chiffres" autocomplete="tel"><span class="note">Demandé une seule fois. Il n'est montré qu'au client qui vous choisit et à l'équipe d'Anam3ak.</span></label>
       <button class="btn full">Envoyer ma fiche</button>
     </form>
   </div>
@@ -244,6 +244,6 @@ dialog::backdrop{background:#0b0d28b3}
 
 <script src="quartiers.js?v=3"></script>
 <script src="api.js?v=7"></script>
-<script src="app.js?v=14"></script>
+<script src="app.js?v=15"></script>
 </body>
 </html>

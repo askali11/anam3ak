@@ -607,7 +607,7 @@ declare v_tel text;
 begin
   select '+' || ltrim(phone, '+') into v_tel from auth.users where id = new.id and nullif(phone, '') is not null;
   if v_tel is not null then new.telephone := v_tel; end if;
-  if tg_op = 'UPDATE' and new.telephone <> old.telephone then new.numero_verifie := false; end if;
+  if tg_op = 'UPDATE' and new.telephone is distinct from old.telephone then new.numero_verifie := false; end if;
   return new;
 end $$;
 
@@ -1143,7 +1143,7 @@ CREATE TABLE public.parrainages (
 CREATE TABLE public.profils (
     id uuid NOT NULL,
     nom text NOT NULL,
-    telephone text NOT NULL,
+    telephone text,
     cree_le timestamp with time zone DEFAULT now() NOT NULL,
     exemple boolean DEFAULT false NOT NULL,
     code_parrainage text DEFAULT upper(substr(md5((gen_random_uuid())::text), 1, 7)) NOT NULL,

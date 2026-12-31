@@ -31,7 +31,7 @@ const lieu = x => [x.quartier || x.secteur, x.ville].filter(Boolean).join(', ');
 const simple = s => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const contient = (q, ...t) => { const m = simple(q).split(/\s+/).filter(Boolean), s = simple(t.join(' ')); return m.every(x => s.includes(x)); };
 const inter = t => t.replace(/\D/g, '').replace(/^00/, '').replace(/^0/, '212');
-const contact = (nom, t) => el('span', {}, nom + ' : ', el('a', {href: 'tel:' + t, textContent: t}), ', ', el('a', {href: 'https://wa.me/' + inter(t), target: '_blank', rel: 'noopener', textContent: 'WhatsApp'}));
+const contact = (nom, t) => !t ? el('span', {textContent: nom + ' : pas encore de téléphone'}) : el('span', {}, nom + ' : ', el('a', {href: 'tel:' + t, textContent: t}), ', ', el('a', {href: 'https://wa.me/' + inter(t), target: '_blank', rel: 'noopener', textContent: 'WhatsApp'}));
 
 let tt;
 function toast(m) { const t = $('toast'); (dlg.open ? dlg : document.body).append(t); t.textContent = m; clearTimeout(tt); tt = setTimeout(() => t.textContent = '', 5000); }
@@ -169,7 +169,7 @@ function vAvis() {
 }
 
 // Comptes dont le numéro WhatsApp reste à vérifier.
-const attente = () => comptes.filter(c => !c.exemple && !c.admin && !c.bloque && !c.tel_verifie);
+const attente = () => comptes.filter(c => c.telephone && !c.exemple && !c.admin && !c.bloque && !c.tel_verifie);
 function envoyerCode(c) {
   const z = el('div', {className: 'pile'});
   fenetre('Vérifier le numéro de ' + c.nom, p(`Un code à 6 chiffres va être créé pour le ${c.telephone}. Envoyez-le depuis votre WhatsApp : la personne le tape sur le site, et son numéro est vérifié.`), z, p('', 'msg'),
