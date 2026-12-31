@@ -18,7 +18,7 @@ const VERIFS = {id: ['Identité', 15], metier: ['Métier', 15], ref: ['Référen
 const CRITERES = ['Qualité', 'Ponctualité', 'Prix respecté', 'Propreté'];
 
 // ---------- État, chargé depuis la base ----------
-let whatsapp = false, verifie = false, code = null, reprise = 0;
+let numeroSite = null, aEnvoyer = null, manuel = false, whatsapp = false, verifie = false, code = null, reprise = 0;
 let annuaire = [], apercu = [], demandes = [], reponses = [], chantiers = [], classement = [], paliers = [];
 let profil = null, fiche = null, parrainage = null, admin = false, charge = false, nouveauMdp = false;
 const trouve = id => annuaire.find(a => a.id === id);
@@ -31,7 +31,7 @@ const demande = d => ({...d, arr: d.secteur || '', quartier: d.quartier || ''});
 const moyenne = a => a.notes.reduce((s, x) => s + x, 0) / 4;
 
 async function chargePublic() {
-  whatsapp = (await API.lire('reglages?select=whatsapp').catch(() => []))[0]?.whatsapp === true;
+  const r = (await API.lire('reglages?select=whatsapp,numero_whatsapp').catch(() => []))[0]; whatsapp = r?.whatsapp === true; numeroSite = r?.numero_whatsapp || null;
   verifie = !!API.user && await API.rpc('compte_verifie') === true;
   // Sans numéro vérifié, la base ne donne que des nombres : aucune fiche ne sort.
   const [a, c, p] = await Promise.all([verifie ? API.lire('artisans_publics?select=*') : API.rpc('apercu_annuaire'), API.lire('classement_parrains?select=*'), API.lire('paliers?select=*&order=rang.asc')]);
@@ -39,7 +39,7 @@ async function chargePublic() {
 }
 
 async function chargeCompte() {
-  profil = fiche = parrainage = null; admin = false; demandes = []; reponses = []; chantiers = [];
+  profil = fiche = parrainage = aEnvoyer = null; admin = false; demandes = []; reponses = []; chantiers = [];
   const u = API.user; if (!u) return;
   profil = (await API.lire('profils?select=*&id=eq.' + u.id))[0] || null;
   if (!profil) {
@@ -52,6 +52,7 @@ async function chargeCompte() {
   const [f, d, r, p, ad] = await Promise.all([API.lire('artisans?select=*&user_id=eq.' + u.id),
     API.lire('demandes?select=*&client_id=eq.' + u.id + '&order=cree_le.desc'), API.lire('reponses?select=*&order=cree_le.asc'), API.rpc('mon_parrainage'), API.rpc('est_admin')]);
   fiche = f[0] || null; demandes = d.map(demande); reponses = r; parrainage = p[0]; admin = ad === true;
+  aEnvoyer = await API.rpc('code_a_envoyer').catch(() => null);
   if (fiche) chantiers = (await API.rpc('demandes_pour_moi')).map(demande);
 }
 const recharge = async () => { await Promise.all([chargePublic(), chargeCompte()]); rendu(); };
@@ -210,10 +211,23 @@ function compte() {
   $('mdp').hidden = !nouveauMdp;
   if (!API.user) return;
   $('moi').innerHTML = `<h2>${esc(profil?.nom || 'Mon compte')}</h2><p>${[API.user.email, profil?.telephone].filter(Boolean).map(esc).join(', ')}${verifie && !admin ? ' (vérifié)' : ''}</p>${admin ? '<p><a class="btn" href="admin/">Ouvrir l\'administration</a></p>' : ''}<div class="row"><button class="btn alt" data-sortir>Se déconnecter</button></div>`;
-  $('join').hidden = !!fiche || !profil || !verifie; $('verif').hidden = verifie || !profil || profil.bloque;
+  const reste = !verifie && profil && !profil.bloque, message = reste && numeroSite && aEnvoyer;
+  $('join').hidden = !!fiche || !profil || !verifie; $('envoi').hidden = !message; $('verif').hidden = !reste || (!!message && !manuel);
+  if (message) { $('e-tel').textContent = profil.telephone; $('e-lien').href = `https://wa.me/${numeroSite}?text=${encodeURIComponent('Mon code Anam3ak : ' + aEnvoyer)}`; }
   $('v-texte').textContent = `Anam3ak vous envoie un code sur WhatsApp au ${profil?.telephone}. Cela peut prendre quelques heures. Gardez cette page, ou revenez plus tard et connectez-vous pour taper le code.`;
   $('fiche').innerHTML = !fiche ? '' : `<div class="empty"><h3>${STATUTS[fiche.statut][0]}</h3><p>${esc(fiche.nom)}, ${esc(fiche.metier)}, ${esc(lieu({...fiche, arr: fiche.secteur}))}</p><p>${fiche.statut === 'refuse' && fiche.motif ? 'Motif : ' + esc(fiche.motif) : STATUTS[fiche.statut][1]}</p></div>`;
 }
+// Après l'envoi du message, le site demande toutes les 4 secondes si le numéro est validé, pendant 5 minutes.
+let guet = 0;
+function guetter() {
+  clearInterval(guet); const fin = Date.now() + 300000;
+  guet = setInterval(async () => {
+    if (!API.user || verifie || Date.now() > fin) return clearInterval(guet);
+    if (document.hidden || await API.rpc('compte_verifie').catch(() => false) !== true || verifie) return;
+    clearInterval(guet); await recharge().catch(() => {}); if (verifie) valide();
+  }, 4000);
+}
+const valide = () => { clearInterval(guet); manuel = false; if (location.hash === '#compte') location.hash = 'accueil'; toast('Numéro vérifié. Bienvenue'); };
 const rendu = () => { liste(); cartesMetiers(); mesDemandes(); mesChantiers(); trophees(); compte(); };
 
 // ---------- Fenêtres ----------
@@ -319,6 +333,7 @@ document.addEventListener('click', e => {
   else if ('sortir' in d) fais(b, async () => { await API.deconnexion(); annuaire = []; history.replaceState(null, '', location.pathname); await recharge(); toast('Vous êtes déconnecté'); });
   else if ('recode' in d) fais(null, async () => { await API.envoyerCode(code.tel, code.nouveau); patiente(); toast('Nouveau code envoyé sur WhatsApp'); });
   else if ('annule' in d) attendre(null);
+  else if ('manuel' in d) { manuel = true; compte(); $('verif').scrollIntoView({block: 'center'}); }
   else if ('inscription' in d) { inscription = !inscription; modeInscription(); scrollTo(0, 0); $(inscription ? 's-nom' : 'l-email').focus({preventScroll: true}); }
   else if ('oubli' in d) fais(b, async () => {
     const f = b.form;
@@ -399,7 +414,8 @@ document.addEventListener('change', e => {
 ['f-metier', 'f-ville', 'f-quartier', 'f-tri', 'f-verif'].forEach(i => $(i).addEventListener('change', liste));
 $('a-metier').addEventListener('change', () => cartesMetiers());
 // De retour sur la page, on recharge pour voir les nouvelles demandes et réponses.
-document.addEventListener('visibilitychange', () => { if (!document.hidden && API.user && charge && !dlg.open) recharge().catch(() => {}); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && API.user && charge && !dlg.open) { const avant = verifie; recharge().then(() => { if (!avant && verifie) valide(); }).catch(() => {}); } });
+$('e-lien').addEventListener('click', guetter);
 
 // ---------- Démarrage ----------
 const opts = (l, vide) => `<option value="">${vide}</option>` + l.map(x => `<option>${x}</option>`).join('');

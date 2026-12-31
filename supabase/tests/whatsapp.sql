@@ -56,7 +56,33 @@ set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000ad';
 select admin_whatsapp(false);
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c2';
 select pg_temp.egal(compte_verifie(), true, 'reste vérifié après l''arrêt');
+
+-- Message reçu : c4 envoie son code depuis son propre numéro.
+reset role; insert into auth.users (id, email, phone) values ('00000000-0000-0000-0000-0000000000c4', null, '212600000044'); set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c4';
+insert into profils (id, nom, telephone) values (auth.uid(), 'Client Quatre', '0600000044');
+select pg_temp.egal(code_a_envoyer(), null, 'pas de code sans numéro Anam3ak');
+select pg_temp.refuse($$select admin_numero_whatsapp('212600000099')$$); select pg_temp.refuse($$select message_whatsapp_recu('212600000044', '123456')$$); select pg_temp.refuse('select * from codes_a_envoyer');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000ad';
+select pg_temp.refuse($$select admin_numero_whatsapp('12')$$); select admin_numero_whatsapp('+212 600 000 099');
+select pg_temp.egal((select numero_whatsapp from reglages), '212600000099', 'numéro nettoyé');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c4';
+update k set c = code_a_envoyer();
+select pg_temp.egal((select c ~ '^[1-9][0-9]{5}$' from k), true, 'code à 6 chiffres'); select pg_temp.egal(code_a_envoyer(), (select c from k), 'le même code est gardé');
+reset role; grant all on k to service_role; set role service_role;
+select pg_temp.egal(message_whatsapp_recu('212600000011', (select c from k)), false, 'envoyé depuis un autre numéro');
+select pg_temp.egal(message_whatsapp_recu('212600000044', '9' || (select c from k)), false, 'code noyé dans un autre nombre');
+reset role; update codes_a_envoyer set expire_le = now() - interval '1 minute'; set role service_role;
+select pg_temp.egal(message_whatsapp_recu('212600000044', (select c from k)), false, 'code périmé');
+set role authenticated; update k set c = code_a_envoyer(); set role service_role;
+select pg_temp.egal(message_whatsapp_recu('212600000044', 'Mon code Anam3ak : ' || (select c from k)), true, 'bon numéro, bon code');
+select pg_temp.egal(message_whatsapp_recu('212600000044', (select c from k)), false, 'le code ne sert qu''une fois');
+set role authenticated; select pg_temp.egal(compte_verifie(), true, 'compte vérifié par message'); select pg_temp.egal(code_a_envoyer(), null, 'plus rien à vérifier');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000ad'; select admin_numero_whatsapp('');
+select pg_temp.egal((select numero_whatsapp from reglages), null, 'arrêt');
+
 set request.jwt.claim.sub = ''; set role anon;
+select pg_temp.refuse('select code_a_envoyer()'); select pg_temp.refuse($$select message_whatsapp_recu('212600000044', '123456')$$);
 select pg_temp.refuse('select admin_whatsapp(false)'); select pg_temp.refuse($$select verifier_numero('123456')$$); select pg_temp.refuse('select * from codes_numero');
 reset role;
 set request.jwt.claim.sub = '';

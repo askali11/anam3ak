@@ -242,6 +242,23 @@ end $$;
 
 
 --
+-- Name: admin_numero_whatsapp(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.admin_numero_whatsapp(p_numero text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
+declare v text := nullif(regexp_replace(coalesce(p_numero, ''), '[^0-9]', '', 'g'), '');
+begin
+  perform public.exiger_admin();
+  if v !~ '^[1-9][0-9]{8,14}$' then raise exception 'Ce numéro est incorrect'; end if;
+  update public.reglages set numero_whatsapp = v where seul;
+  perform public.noter_journal(case when v is null then 'Vérification par message WhatsApp arrêtée' else 'Vérification par message WhatsApp activée' end, coalesce('+' || v, ''));
+end $_$;
+
+
+--
 -- Name: admin_paliers(integer, integer, integer, integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -441,6 +458,27 @@ end $$;
 
 
 --
+-- Name: code_a_envoyer(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.code_a_envoyer() RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v_code text;
+begin
+  if (select numero_whatsapp from public.reglages) is null or public.numero_ok(auth.uid())
+    or not exists (select 1 from public.profils p join auth.users u on u.id = p.id where p.id = auth.uid() and not p.bloque and nullif(u.phone, '') is not null) then return null; end if;
+  v_code := (('x' || substr(md5(gen_random_uuid()::text || gen_random_uuid()::text), 1, 8))::bit(32)::bigint % 900000 + 100000)::text;
+  insert into public.codes_a_envoyer as c values (auth.uid(), v_code, now() + interval '24 hours')
+    on conflict (compte) do update set code = case when c.expire_le > now() + interval '1 hour' then c.code else excluded.code end,
+      expire_le = case when c.expire_le > now() + interval '1 hour' then c.expire_le else excluded.expire_le end
+    returning code into v_code;
+  return v_code;
+end $$;
+
+
+--
 -- Name: compte_verifie(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -531,6 +569,27 @@ begin
   if tg_op = 'UPDATE' and new.telephone <> old.telephone then new.numero_verifie := false; end if;
   return new;
 end $$;
+
+
+--
+-- Name: message_whatsapp_recu(text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.message_whatsapp_recu(p_numero text, p_texte text) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
+declare v_compte uuid;
+begin
+  delete from public.codes_a_envoyer c using auth.users u, public.profils p
+    where u.id = c.compte and p.id = c.compte and not p.bloque and c.expire_le > now()
+      and ltrim(u.phone, '+') = p_numero and p_texte ~ ('(^|[^0-9])' || c.code || '([^0-9]|$)')
+    returning c.compte into v_compte;
+  if v_compte is null then return false; end if;
+  update public.profils set numero_verifie = true where id = v_compte;
+  delete from public.codes_numero where compte = v_compte;
+  return true;
+end $_$;
 
 
 --
@@ -924,6 +983,17 @@ SELECT
 
 
 --
+-- Name: codes_a_envoyer; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.codes_a_envoyer (
+    compte uuid NOT NULL,
+    code text NOT NULL,
+    expire_le timestamp with time zone NOT NULL
+);
+
+
+--
 -- Name: codes_numero; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1052,6 +1122,8 @@ CREATE TABLE public.reglages (
     seul boolean DEFAULT true NOT NULL,
     whatsapp boolean DEFAULT false NOT NULL,
     whatsapp_depuis timestamp with time zone,
+    numero_whatsapp text,
+    CONSTRAINT reglages_numero_whatsapp_check CHECK ((numero_whatsapp ~ '^[1-9][0-9]{8,14}$'::text)),
     CONSTRAINT reglages_seul_check CHECK (seul)
 );
 
@@ -1093,6 +1165,14 @@ ALTER TABLE ONLY public.artisans
 
 ALTER TABLE ONLY public.artisans
     ADD CONSTRAINT artisans_user_id_key UNIQUE (user_id);
+
+
+--
+-- Name: codes_a_envoyer codes_a_envoyer_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.codes_a_envoyer
+    ADD CONSTRAINT codes_a_envoyer_pkey PRIMARY KEY (compte);
 
 
 --
@@ -1331,6 +1411,14 @@ ALTER TABLE ONLY public.artisans
 
 
 --
+-- Name: codes_a_envoyer codes_a_envoyer_compte_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.codes_a_envoyer
+    ADD CONSTRAINT codes_a_envoyer_compte_fkey FOREIGN KEY (compte) REFERENCES public.profils(id) ON DELETE CASCADE;
+
+
+--
 -- Name: codes_numero codes_numero_compte_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1437,6 +1525,12 @@ ALTER TABLE public.administrateurs ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.artisans ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: codes_a_envoyer; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.codes_a_envoyer ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: codes_numero; Type: ROW SECURITY; Schema: public; Owner: -
@@ -1693,6 +1787,15 @@ GRANT ALL ON FUNCTION public.admin_modifier_artisan(p_artisan uuid, p_nom text, 
 
 
 --
+-- Name: FUNCTION admin_numero_whatsapp(p_numero text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.admin_numero_whatsapp(p_numero text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.admin_numero_whatsapp(p_numero text) TO service_role;
+GRANT ALL ON FUNCTION public.admin_numero_whatsapp(p_numero text) TO authenticated;
+
+
+--
 -- Name: FUNCTION admin_paliers(p_bronze integer, p_argent integer, p_or integer, p_diamant integer); Type: ACL; Schema: public; Owner: -
 --
 
@@ -1792,6 +1895,15 @@ GRANT ALL ON FUNCTION public.choisir_reponse(p_demande uuid, p_artisan uuid) TO 
 
 
 --
+-- Name: FUNCTION code_a_envoyer(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.code_a_envoyer() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.code_a_envoyer() TO service_role;
+GRANT ALL ON FUNCTION public.code_a_envoyer() TO authenticated;
+
+
+--
 -- Name: FUNCTION compte_verifie(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -1841,6 +1953,14 @@ GRANT ALL ON FUNCTION public.exiger_admin() TO service_role;
 
 REVOKE ALL ON FUNCTION public.garder_numero_verifie() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.garder_numero_verifie() TO service_role;
+
+
+--
+-- Name: FUNCTION message_whatsapp_recu(p_numero text, p_texte text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.message_whatsapp_recu(p_numero text, p_texte text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.message_whatsapp_recu(p_numero text, p_texte text) TO service_role;
 
 
 --
@@ -2075,6 +2195,13 @@ GRANT SELECT ON TABLE public.avis_publics TO authenticated;
 GRANT ALL ON TABLE public.classement_parrains TO service_role;
 GRANT SELECT ON TABLE public.classement_parrains TO anon;
 GRANT SELECT ON TABLE public.classement_parrains TO authenticated;
+
+
+--
+-- Name: TABLE codes_a_envoyer; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.codes_a_envoyer TO service_role;
 
 
 --

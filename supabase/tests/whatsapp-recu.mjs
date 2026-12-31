@@ -1,0 +1,23 @@
+// Teste la réception sans Meta ni Supabase : node --experimental-strip-types supabase/tests/whatsapp-recu.mjs
+import {createHmac} from 'node:crypto';
+const env = {WHATSAPP_APP_SECRET: 'secret', SUPABASE_URL: 'http://base', SUPABASE_SERVICE_ROLE_KEY: 'cle'};
+let servir, base = [], meta = [], rend = () => new Response('true'); const journal = [];
+globalThis.Deno = {env: {get: n => env[n]}, serve: f => { servir = f; }};
+globalThis.fetch = async (u, o) => { (u.startsWith('http://base') ? base : meta).push({u, b: JSON.parse(o.body)}); return u.startsWith('http://base') ? rend() : new Response('{}'); };
+console.error = console.warn = (...a) => journal.push(a.join(' '));
+await import('../functions/whatsapp-recu/index.ts');
+const egal = (a, b, m) => { if (JSON.stringify(a) !== JSON.stringify(b)) { console.log('ÉCHEC', m, a, b); process.exit(1); } };
+const recu = m => ({entry: [{changes: [{value: {metadata: {phone_number_id: '99'}, messages: [m]}}]}]});
+const appel = async (c, cle = 'secret') => { const t = JSON.stringify(c); return (await servir(new Request('http://x', {method: 'POST', body: t, headers: {'x-hub-signature-256': 'sha256=' + createHmac('sha256', cle).update(t).digest('hex')}}))).status; };
+const bon = recu({type: 'text', from: '212612345678', text: {body: 'Mon code Anam3ak : 482913 é'}});
+egal(await appel(bon), 200, 'reçu'); egal(base[0].b, {p_numero: '212612345678', p_texte: 'Mon code Anam3ak : 482913 é'}, 'transmis'); egal(meta.length, 0, 'sans jeton, pas de réponse');
+env.WHATSAPP_TOKEN = 't'; await appel(bon); egal([meta[0].u, meta[0].b.to], ['https://graph.facebook.com/v25.0/99/messages', '212612345678'], 'réponse');
+rend = () => new Response('false'); await appel(bon); egal(meta.length, 1, 'faux code, pas de réponse');
+base = []; egal(await appel(bon, 'autre'), 401, 'mauvaise signature'); egal((await servir(new Request('http://x', {method: 'POST', body: '{}'}))).status, 401, 'sans signature');
+egal(await appel(recu({type: 'text', from_user_id: 'MA.1', text: {body: '482913'}})), 200, 'numéro caché'); egal(await appel(recu({type: 'image', from: '212612345678'})), 200, 'image'); egal(await appel({entry: [{changes: [{value: {statuses: []}}]}]}), 200, 'état');
+egal(base.length, 0, 'rien transmis');
+rend = () => new Response('', {status: 500}); egal(await appel(bon), 500, 'base en panne'); egal(/212612345678|482913/.test(journal.join()), false, 'journal sans donnée');
+const defi = q => servir(new Request('http://x/?' + q));
+egal(await (await defi('hub.mode=subscribe&hub.verify_token=anam3ak&hub.challenge=123')).text(), '123', 'branchement'); egal((await defi('hub.mode=subscribe&hub.verify_token=non&hub.challenge=123')).status, 403, 'mauvais mot');
+delete env.WHATSAPP_APP_SECRET; egal(await appel(bon), 401, 'sans clé, tout est refusé');
+console.log('Réception WhatsApp : OK');

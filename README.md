@@ -57,6 +57,15 @@ insert into public.administrateurs select id from auth.users where email = 'VOTR
 
 Dans Supabase, Authentication, le fournisseur « Phone » doit être activé.
 
+**Message reçu (gratuit)** : l'utilisateur appuie sur un bouton et envoie son code au numéro WhatsApp d'Anam3ak. La fonction `supabase/functions/whatsapp-recu` contrôle la signature de Meta, compare le code et le numéro de l'expéditeur, puis valide le compte. Pour l'activer :
+
+- Meta : une application avec WhatsApp, un numéro réservé à Anam3ak, l'application publiée (il faut une page de confidentialité)
+- Supabase, Edge Functions > Secrets : `WHATSAPP_APP_SECRET` (clé secrète de l'application), et `WHATSAPP_TOKEN` seulement pour répondre « Numéro vérifié »
+- Meta, WhatsApp > Configuration : adresse `https://dkaohudyhhjtbvjkyjri.supabase.co/functions/v1/whatsapp-recu`, mot de vérification `anam3ak`, champ `messages` coché
+- Administration, Réglages : enregistrer le numéro. Le vider revient à l'envoi à la main.
+
+Un utilisateur dont WhatsApp cache le numéro (nom d'utilisateur) doit recevoir un code à la main. Test : `node --experimental-strip-types supabase/tests/whatsapp-recu.mjs`
+
 **Envoi à la main (par défaut)** : « Enable phone confirmations » désactivé dans Supabase. Le compte est créé tout de suite mais reste sans accès. L'administrateur crée le code dans Comptes et l'envoie depuis son WhatsApp.
 
 **Envoi automatique** : par l'API officielle de Meta, une fois les étapes ci-dessous faites.

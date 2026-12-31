@@ -7,7 +7,7 @@ const METIERS = ['Plombier', 'Électricien', 'Peintre', 'Menuisier', 'Maçon', '
 const VILLES = ['Agadir', 'Casablanca', 'Fès', 'Marrakech', 'Meknès', 'Oujda', 'Rabat', 'Tanger', 'Témara'];
 const STATUTS = {en_attente: ['À vérifier', 'att'], valide: ['En ligne', 'ok'], refuse: ['Hors ligne', 'ko']};
 const ETAPES = {publiee: 'Ouverte', acceptee: 'Artisan choisi', terminee: 'À noter', notee: 'Notée'};
-let whatsapp = false, R = {}, artisans = [], demandes = [], avis = [], comptes = [], equipe = {admins: [], journal: []}, paliers = [];
+let numeroSite = '', whatsapp = false, R = {}, artisans = [], demandes = [], avis = [], comptes = [], equipe = {admins: [], journal: []}, paliers = [];
 let onglet = 'accueil', exemples = false;
 const F = {artisans: {q: '', statut: '', ville: '', metier: ''}, demandes: {q: '', etape: ''}, avis: {q: '', vu: ''}, comptes: {q: '', type: ''}};
 
@@ -54,7 +54,7 @@ const agir = async (nom, args, message) => { await API.rpc(nom, args); if (dlg.o
 
 // ---------- Chargement ----------
 async function charger() {
-  whatsapp = (await API.lire('reglages?select=whatsapp'))[0]?.whatsapp === true;
+  const r = (await API.lire('reglages?select=whatsapp,numero_whatsapp'))[0]; whatsapp = r?.whatsapp === true; numeroSite = r?.numero_whatsapp || '';
   [R, artisans, demandes, avis, comptes, equipe, paliers] = await Promise.all([API.rpc('admin_resume'), API.rpc('admin_artisans'),
     API.rpc('admin_demandes', {p_exemples: exemples}), API.rpc('admin_avis', {p_exemples: exemples}), API.rpc('admin_comptes', {p_exemples: exemples}),
     API.rpc('admin_equipe'), API.lire('paliers?select=*&order=rang.asc')]);
@@ -192,8 +192,11 @@ function vComptes() {
 
 function vReglages() {
   const s = paliers.map(x => el('input', {type: 'number', min: 1, max: 10000, value: x.seuil, required: true})), m = el('input', {type: 'email', placeholder: 'nom@exemple.com', autocomplete: 'off'});
+  const nw = el('input', {type: 'tel', value: numeroSite && '+' + numeroSite, placeholder: '06 00 00 00 00', autocomplete: 'off'});
   return [el('h1', {textContent: 'Réglages'}),
     el('section', {}, el('h2', {textContent: 'Mon mot de passe'}), btn('Changer mon mot de passe', changerMdp, 'alt')),
+    el('section', {className: 'bloc'}, el('h2', {textContent: 'Vérification gratuite par message reçu'}), p(numeroSite ? `Active : chaque nouvel utilisateur envoie son code au +${numeroSite}, et son compte se valide tout seul.` : 'Arrêtée. À activer quand le numéro d\'Anam3ak est branché chez Meta et qu\'un message de test est bien arrivé.', 'note'),
+      champ('Numéro WhatsApp d\'Anam3ak', nw, 'Laissez vide pour revenir aux codes envoyés à la main.'), el('div', {className: 'act'}, btn('Enregistrer le numéro', () => agir('admin_numero_whatsapp', {p_numero: nw.value.trim() && inter(nw.value)}, 'Numéro enregistré')))),
     el('section', {className: 'bloc'}, el('h2', {textContent: 'Envoi des codes WhatsApp'}), p(whatsapp ? 'Automatique : le code part tout seul avec le compte Meta.' : 'À la main : vous envoyez chaque code depuis votre WhatsApp, dans Comptes.', 'note'),
       el('div', {className: 'act'}, whatsapp ? btn('Revenir à l\'envoi à la main', () => confirmer('Revenir à l\'envoi à la main ?', 'Les numéros déjà vérifiés le restent. Dans Supabase, désactivez aussi la confirmation des téléphones.', 'Oui, revenir', () => agir('admin_whatsapp', {p_actif: false}, 'Envoi à la main')), 'non')
         : btn('Passer à l\'envoi automatique', async () => {
