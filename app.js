@@ -189,13 +189,15 @@ function patiente() {
   const t = () => { const s = Math.ceil((reprise - Date.now()) / 1000); b.disabled = s > 0; b.textContent = s > 0 ? `Renvoyer un code dans ${s} s` : 'Renvoyer un code'; if (s > 0) setTimeout(t, 1000); };
   t();
 }
-// « 06 12 34 56 78 » et le pays choisi donnent « +212612345678 ».
-function numero(indicatif, saisie) {
-  const s = saisie.replace(/[\s.\-()]/g, ''), n = s.startsWith('+') ? s.slice(1) : s.startsWith('00') ? s.slice(2) : indicatif + s.replace(/^0/, '');
-  if (!/^[1-9]\d{8,14}$/.test(n)) throw new Error('Ce numéro de téléphone est incorrect');
+// Le site est fait pour le Maroc : « 06 12 34 56 78 » donne « +212612345678 », sans rien demander.
+// Un numéro étranger reste possible s'il est tapé avec son indicatif : « +33 6 12 34 56 78 ».
+function numero(saisie) {
+  const s = saisie.replace(/[\s.\-()]/g, ''), inter = s.replace(/^00/, '+');
+  const n = inter.startsWith('+') ? inter.slice(1).replace(/^2120/, '212') : '212' + s.replace(/^212(?=0?\d{9}$)/, '').replace(/^0/, '');
+  if (!/^(212[5-8]\d{8}|(?!212)[1-9]\d{8,14})$/.test(n)) throw new Error('Ce numéro est incorrect. Exemple : 06 12 34 56 78');
   return '+' + n;
 }
-const identifiant = f => { const v = f.elements.qui.value.trim(); return v.includes('@') ? v : numero(f.elements.pays.value, v); }; // l'e-mail ne sert qu'aux administrateurs
+const identifiant = f => { const v = f.elements.qui.value.trim(); return v.includes('@') ? v : numero(v); }; // l'e-mail ne sert qu'aux administrateurs
 // La page de connexion montre une seule chose à la fois : se connecter, s'inscrire, ou taper le code reçu.
 let inscription = false;
 function modeInscription() {
@@ -360,7 +362,7 @@ const ENVOIS = {
   },
   async signup(f) {
     const e = f.elements, parrain = e.parrain.value.trim();
-    const tel = numero(e.pays.value, e.tel.value);
+    const tel = numero(e.tel.value);
     const s = await API.inscriptionTel(tel, e.mdp.value, {nom: e.nom.value.trim(), telephone: tel, ...(parrain && {parrain})});
     f.reset(); if (!s) return attendre({tel, nouveau: true});
     await bienvenue('Compte créé. Il reste à vérifier votre numéro');

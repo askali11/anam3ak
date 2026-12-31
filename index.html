@@ -61,7 +61,6 @@ nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var
   </form>
   <form class="form" id="login">
     <h3 class="full">Se connecter</h3>
-    <label class="full">Pays du numéro<select id="l-pays" name="pays"><option value="212">Maroc +212</option><option value="33">France +33</option><option value="32">Belgique +32</option><option value="34">Espagne +34</option><option value="39">Italie +39</option><option value="31">Pays-Bas +31</option><option value="49">Allemagne +49</option><option value="44">Royaume-Uni +44</option><option value="1">Canada, États-Unis +1</option></select></label>
     <label>Numéro WhatsApp<input id="l-email" name="qui" type="text" placeholder="06 00 00 00 00" required autocomplete="username"></label>
     <label>Mot de passe<input id="l-mdp" name="mdp" type="password" required autocomplete="current-password"></label>
     <button class="btn full">Se connecter</button>
@@ -70,7 +69,6 @@ nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var
   <form class="form" id="signup" hidden>
     <h3 class="full">Créer un compte, client ou artisan</h3>
     <label>Nom complet<input id="s-nom" name="nom" required minlength="2" maxlength="60" autocomplete="name"></label>
-    <label>Pays du numéro<select id="s-pays" name="pays"><option value="212">Maroc +212</option><option value="33">France +33</option><option value="32">Belgique +32</option><option value="34">Espagne +34</option><option value="39">Italie +39</option><option value="31">Pays-Bas +31</option><option value="49">Allemagne +49</option><option value="44">Royaume-Uni +44</option><option value="1">Canada, États-Unis +1</option></select></label>
     <label>Numéro WhatsApp<input id="s-tel" name="tel" type="tel" required pattern="\+?[0-9][0-9 .\-]{8,18}" placeholder="06 00 00 00 00" title="Au moins 9 chiffres" autocomplete="tel"></label>
     <label>Mot de passe<input id="s-mdp" name="mdp" type="password" required minlength="8" autocomplete="new-password"></label>
     <label class="full">Code de parrainage, si vous en avez un<input id="s-parrain" name="parrain" maxlength="7" autocomplete="off"></label>
@@ -239,6 +237,6 @@ dialog::backdrop{background:#0b0d28b3}
 
 <script src="quartiers.js?v=3"></script>
 <script src="api.js?v=6"></script>
-<script src="app.js?v=11"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>
