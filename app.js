@@ -182,6 +182,8 @@ const ATTENTE = 'anam3ak-code';
 try { code = JSON.parse(sessionStorage.getItem(ATTENTE)); } catch {}
 function attendre(c) {
   code = c; try { c ? sessionStorage.setItem(ATTENTE, JSON.stringify(c)) : sessionStorage.removeItem(ATTENTE); } catch {}
+  // Le code se tape dans Mon compte : depuis l'accueil, on y va.
+  if (c && location.hash !== '#compte') { location.hash = 'compte'; route(); }
   $('code').reset(); compte(); if (c) { patiente(); $('c-code').focus(); $('code').scrollIntoView({block: 'center'}); }
 }
 function patiente() {
@@ -195,13 +197,15 @@ function numero(indicatif, saisie) {
   if (!/^[1-9]\d{8,14}$/.test(n)) throw new Error('Ce numéro de téléphone est incorrect');
   return '+' + n;
 }
-const identifiant = () => { const v = $('l-email').value.trim(); return v.includes('@') ? v : numero($('l-pays').value, v); }; // l'e-mail ne sert qu'aux administrateurs
+// Les formulaires de connexion et d'inscription existent deux fois (accueil et Mon compte) : leurs champs se lisent par nom.
+const identifiant = f => { const v = f.elements.qui.value.trim(); return v.includes('@') ? v : numero(f.elements.pays.value, v); }; // l'e-mail ne sert qu'aux administrateurs
 function modeInscription() {
   $('code').hidden = !code; $('login').hidden = $('signup').hidden = !$('code').hidden; $('c-tel').textContent = code?.tel || '';
 }
 
 function compte() {
   modeInscription();
+  $('entree').hidden = !!API.user;
   $('invite').hidden = !!API.user; $('mdp').hidden = !nouveauMdp; $('dedans').hidden = !API.user;
   if (!API.user) return;
   $('moi').innerHTML = `<h2>${esc(profil?.nom || 'Mon compte')}</h2><p>${[API.user.email, profil?.telephone].filter(Boolean).map(esc).join(', ')}${verifie && !admin ? ' (vérifié)' : ''}</p>${admin ? '<p><a class="btn" href="admin/">Ouvrir l\'administration</a></p>' : ''}<div class="row"><button class="btn alt" data-sortir>Se déconnecter</button></div>`;
@@ -315,12 +319,18 @@ document.addEventListener('click', e => {
   else if ('sortir' in d) fais(b, async () => { await API.deconnexion(); annuaire = []; await recharge(); toast('Vous êtes déconnecté'); });
   else if ('recode' in d) fais(null, async () => { await API.envoyerCode(code.tel, code.nouveau); patiente(); toast('Nouveau code envoyé sur WhatsApp'); });
   else if ('annule' in d) attendre(null);
+  else if ('inscription' in d) {
+    const s = $('signup-a'); s.hidden = !s.hidden;
+    b.textContent = s.hidden ? 'Créer un compte' : 'Masquer l\'inscription'; b.setAttribute('aria-expanded', !s.hidden);
+    if (!s.hidden) { s.elements.nom.focus(); s.scrollIntoView({block: 'nearest', behavior: 'smooth'}); }
+  }
   else if ('oubli' in d) fais(b, async () => {
-    if (!$('l-email').reportValidity()) return;
-    const qui = identifiant();
+    const f = b.form;
+    if (!f.elements.qui.reportValidity()) return;
+    const qui = identifiant(f);
     if (!qui.includes('@') && !whatsapp) return toast('Écrivez à Anam3ak sur WhatsApp pour retrouver votre accès');
     if (!qui.includes('@')) { await API.envoyerCode(qui); return attendre({tel: qui, oubli: true}); }
-    await API.oubli($('l-email').value.trim()); toast('Si ce compte existe, un lien vient d\'être envoyé par e-mail');
+    await API.oubli(f.elements.qui.value.trim()); toast('Si ce compte existe, un lien vient d\'être envoyé par e-mail');
   });
 });
 
@@ -350,8 +360,8 @@ const ENVOIS = {
     await recharge(); dlg.close(); toast('Merci, le score est mis à jour');
   },
   async login(f) {
-    const qui = identifiant();
-    try { await API.connexion(qui, $('l-mdp').value); }
+    const qui = identifiant(f);
+    try { await API.connexion(qui, f.elements.mdp.value); }
     catch (e) {
       if (e.code !== 'phone_not_confirmed') throw e;
       await API.envoyerCode(qui, true); return attendre({tel: qui, nouveau: true});
@@ -359,9 +369,9 @@ const ENVOIS = {
     f.reset(); await bienvenue('Bienvenue');
   },
   async signup(f) {
-    const parrain = $('s-parrain').value.trim();
-    const tel = numero($('s-pays').value, $('s-tel').value);
-    const s = await API.inscriptionTel(tel, $('s-mdp').value, {nom: $('s-nom').value.trim(), telephone: tel, ...(parrain && {parrain})});
+    const e = f.elements, parrain = e.parrain.value.trim();
+    const tel = numero(e.pays.value, e.tel.value);
+    const s = await API.inscriptionTel(tel, e.mdp.value, {nom: e.nom.value.trim(), telephone: tel, ...(parrain && {parrain})});
     f.reset(); if (!s) return attendre({tel, nouveau: true});
     await bienvenue('Compte créé. Il reste à vérifier votre numéro');
   },
@@ -387,8 +397,8 @@ const ENVOIS = {
   }
 };
 document.addEventListener('submit', e => {
-  e.preventDefault(); const f = e.target;
-  if (ENVOIS[f.id]) fais(e.submitter, async () => ENVOIS[f.id](f));
+  e.preventDefault(); const f = e.target, k = f.dataset.do || f.id;
+  if (ENVOIS[k]) fais(e.submitter, async () => ENVOIS[k](f));
 });
 document.addEventListener('change', e => {
   if (e.target.id === 'p-visible') fais(null, async () => { await API.modifier('profils?id=eq.' + API.user.id, {classement_visible: e.target.checked}); await recharge(); });
@@ -406,9 +416,10 @@ const opts = (l, vide) => `<option value="">${vide}</option>` + l.map(x => `<opt
   $(p + '-ville').innerHTML = opts(VILLES, p === 'f' ? 'Tout le Maroc' : 'Choisir');
   menuQuartier(p);
 });
+document.querySelectorAll('[data-pays]').forEach(s => s.innerHTML = $('l-pays').innerHTML);
 const invitation = new URLSearchParams(location.search).get('parrain');
 if (invitation) {
-  $('s-parrain').value = invitation.slice(0, 7).toUpperCase();
+  document.querySelectorAll('[name=parrain]').forEach(i => i.value = invitation.slice(0, 7).toUpperCase());
   history.replaceState(null, '', location.pathname + (API.user ? location.hash : '#compte'));
 }
 (async () => {

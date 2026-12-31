@@ -45,6 +45,13 @@ nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var
 <main>
 <section id="v-accueil">
 <style>
+.entree{background:var(--panel);padding-block:18px}
+.entree-in{display:grid;gap:14px}.entree h2{font-size:21px;line-height:1.2}
+.lg{display:grid;gap:10px}
+.lien{justify-self:start;min-height:44px;padding:0;border:0;background:none;color:var(--link);text-decoration:underline;font-weight:500;cursor:pointer}
+.nv{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 18px}.nv p{max-width:48ch}
+.entree .form{background:var(--bg)}
+@media(min-width:900px){.lg{grid-template-columns:170px 1fr 1fr auto;align-items:end}.lg h2,.lg .lien{grid-column:1/-1}}
 .hero{background:var(--blue);color:#fff;overflow:hidden}
 .hero .wrap{display:grid;gap:6px 32px;padding-block:12px 28px}
 .hero h1{font-size:clamp(33px,5.6vw,56px)}.hero p{margin-top:12px;max-width:44ch}
@@ -69,6 +76,28 @@ nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var
 .ver{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px;list-style:none;margin:0;padding:0}.ver .no{color:var(--soft)}.ver .ok{color:var(--link);font-weight:500}
 .card .btn{grid-column:1/-1}.tag{display:inline-flex;align-items:center;gap:5px;margin:4px 6px 0 0;padding:2px 10px;border-radius:20px;background:var(--panel);font-size:13px;font-weight:500}.tag.ex{background:none;border:1.5px dashed var(--soft);color:var(--soft)}.empty{padding:26px 20px;background:var(--panel);border-radius:16px;display:grid;gap:12px;justify-items:start}
 </style>
+<div class="entree" id="entree" hidden><div class="wrap entree-in">
+  <form class="lg" id="login-a" data-do="login">
+    <h2>Déjà un compte ? Connectez-vous</h2>
+    <label>Pays du numéro<select name="pays" data-pays aria-label="Pays du numéro"></select></label>
+    <label>Numéro WhatsApp<input name="qui" type="text" placeholder="06 00 00 00 00" required autocomplete="username"></label>
+    <label>Mot de passe<input name="mdp" type="password" required autocomplete="current-password"></label>
+    <button class="btn">Se connecter</button>
+    <button class="lien" type="button" data-oubli>Mot de passe oublié</button>
+  </form>
+  <div class="nv"><p><b>Nouveau sur Anam3ak ?</b> Client ou artisan, c'est gratuit et sans e-mail : il suffit de votre numéro WhatsApp.</p>
+    <button class="btn alt" type="button" data-inscription aria-expanded="false" aria-controls="signup-a">Créer un compte</button></div>
+  <form class="form" id="signup-a" data-do="signup" hidden>
+    <h3 class="full">Créer un compte, client ou artisan</h3>
+    <label>Nom complet<input name="nom" required minlength="2" maxlength="60" autocomplete="name"></label>
+    <label>Pays du numéro<select name="pays" data-pays></select></label>
+    <label>Numéro WhatsApp<input name="tel" type="tel" required pattern="\+?[0-9][0-9 .\-]{8,18}" placeholder="06 00 00 00 00" title="Au moins 9 chiffres" autocomplete="tel"></label>
+    <label>Mot de passe<input name="mdp" type="password" required minlength="8" autocomplete="new-password"></label>
+    <label class="full">Code de parrainage, si vous en avez un<input name="parrain" maxlength="7" autocomplete="off"></label>
+    <p class="full">Pas besoin d'e-mail. Vous recevrez un code à 6 chiffres sur ce numéro WhatsApp.</p>
+    <button class="btn full">Créer mon compte</button>
+  </form>
+</div></div>
 <div class="hero"><div class="wrap">
   <div><h1>De quel artisan avez-vous besoin ?</h1><p>Décrivez votre problème. Les artisans vérifiés de votre ville vous répondent avec leur prix, et vous choisissez.</p></div>
   <img src="logo.svg" alt="Mascotte Anam3ak : un bricoleur avec une cape qui brandit une clé">
@@ -161,19 +190,19 @@ nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var
     </form>
     <form class="form" id="login">
       <h3 class="full">Se connecter</h3>
-      <label class="full">Pays du numéro<select id="l-pays"><option value="212">Maroc +212</option><option value="33">France +33</option><option value="32">Belgique +32</option><option value="34">Espagne +34</option><option value="39">Italie +39</option><option value="31">Pays-Bas +31</option><option value="49">Allemagne +49</option><option value="44">Royaume-Uni +44</option><option value="1">Canada, États-Unis +1</option></select></label>
-      <label>Numéro WhatsApp<input id="l-email" type="text" placeholder="06 00 00 00 00" required autocomplete="username"></label>
-      <label>Mot de passe<input id="l-mdp" type="password" required autocomplete="current-password"></label>
+      <label class="full">Pays du numéro<select id="l-pays" name="pays"><option value="212">Maroc +212</option><option value="33">France +33</option><option value="32">Belgique +32</option><option value="34">Espagne +34</option><option value="39">Italie +39</option><option value="31">Pays-Bas +31</option><option value="49">Allemagne +49</option><option value="44">Royaume-Uni +44</option><option value="1">Canada, États-Unis +1</option></select></label>
+      <label>Numéro WhatsApp<input id="l-email" name="qui" type="text" placeholder="06 00 00 00 00" required autocomplete="username"></label>
+      <label>Mot de passe<input id="l-mdp" name="mdp" type="password" required autocomplete="current-password"></label>
       <button class="btn full">Se connecter</button>
       <button class="btn alt full" type="button" data-oubli>Mot de passe oublié</button>
     </form>
     <form class="form" id="signup">
       <h3 class="full">Créer un compte, client ou artisan</h3>
-      <label>Nom complet<input id="s-nom" required minlength="2" maxlength="60" autocomplete="name"></label>
-      <label>Pays du numéro<select id="s-pays"><option value="212">Maroc +212</option><option value="33">France +33</option><option value="32">Belgique +32</option><option value="34">Espagne +34</option><option value="39">Italie +39</option><option value="31">Pays-Bas +31</option><option value="49">Allemagne +49</option><option value="44">Royaume-Uni +44</option><option value="1">Canada, États-Unis +1</option></select></label>
-      <label>Numéro WhatsApp<input id="s-tel" type="tel" required pattern="\+?[0-9][0-9 .\-]{8,18}" placeholder="06 00 00 00 00" title="Au moins 9 chiffres" autocomplete="tel"></label>
-      <label>Mot de passe<input id="s-mdp" type="password" required minlength="8" autocomplete="new-password"></label>
-      <label class="full">Code de parrainage, si vous en avez un<input id="s-parrain" maxlength="7" autocomplete="off"></label>
+      <label>Nom complet<input id="s-nom" name="nom" required minlength="2" maxlength="60" autocomplete="name"></label>
+      <label>Pays du numéro<select id="s-pays" name="pays"><option value="212">Maroc +212</option><option value="33">France +33</option><option value="32">Belgique +32</option><option value="34">Espagne +34</option><option value="39">Italie +39</option><option value="31">Pays-Bas +31</option><option value="49">Allemagne +49</option><option value="44">Royaume-Uni +44</option><option value="1">Canada, États-Unis +1</option></select></label>
+      <label>Numéro WhatsApp<input id="s-tel" name="tel" type="tel" required pattern="\+?[0-9][0-9 .\-]{8,18}" placeholder="06 00 00 00 00" title="Au moins 9 chiffres" autocomplete="tel"></label>
+      <label>Mot de passe<input id="s-mdp" name="mdp" type="password" required minlength="8" autocomplete="new-password"></label>
+      <label class="full">Code de parrainage, si vous en avez un<input id="s-parrain" name="parrain" maxlength="7" autocomplete="off"></label>
       <p class="full">Pas besoin d'e-mail. Vous recevrez un code à 6 chiffres sur ce numéro WhatsApp.</p>
       <button class="btn full">Créer mon compte</button>
       <p class="note full">Votre téléphone n'est montré qu'à l'artisan que vous choisissez, ou au client qui vous choisit, et aux administrateurs du site.</p>
@@ -231,6 +260,6 @@ dialog::backdrop{background:#0b0d28b3}
 
 <script src="quartiers.js?v=3"></script>
 <script src="api.js?v=6"></script>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>
