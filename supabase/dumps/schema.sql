@@ -138,7 +138,7 @@ CREATE FUNCTION public.admin_comptes(p_exemples boolean DEFAULT false) RETURNS j
 begin
   perform public.exiger_admin();
   return (select coalesce(json_agg(x), '[]') from (
-    select p.id, p.nom, p.telephone, p.bloque, p.exemple, p.cree_le, u.email, public.numero_ok(p.id) as tel_verifie, a.metier as artisan,
+    select p.id, p.nom, p.telephone, p.bloque, p.exemple, p.cree_le, u.email, public.compte_ok(p.id) as tel_verifie, a.metier as artisan,
       exists (select 1 from public.codes_numero c where c.compte = p.id and c.expire_le > now() and c.essais < 5) as code_envoye,
       exists (select 1 from public.administrateurs where user_id = p.id) as admin,
       (select count(*)::int from public.demandes where client_id = p.id) as demandes,
@@ -160,7 +160,7 @@ CREATE FUNCTION public.admin_demandes(p_exemples boolean DEFAULT false) RETURNS 
 begin
   perform public.exiger_admin();
   return (select coalesce(json_agg(x), '[]') from (
-    select d.*, c.nom as client, c.telephone as client_tel, public.numero_ok(c.id) as client_verifie, a.nom as artisan, ap.telephone as artisan_tel, c.exemple,
+    select d.*, c.nom as client, c.telephone as client_tel, public.compte_ok(c.id) as client_verifie, a.nom as artisan, ap.telephone as artisan_tel, c.exemple,
       (select count(*)::int from public.reponses r where r.demande_id = d.id) as reponses
     from public.demandes d join public.profils c on c.id = d.client_id
     left join public.artisans a on a.id = d.artisan_id left join public.profils ap on ap.id = a.user_id
@@ -183,6 +183,21 @@ begin
       from public.administrateurs a join auth.users u on u.id = a.user_id order by u.email) x),
     'journal', (select coalesce(json_agg(x), '[]') from (select j.action, j.cible, j.cree_le, coalesce(u.email, 'compte supprimé') as email
       from public.journal j left join auth.users u on u.id = j.admin_id order by j.id desc limit 200) x));
+end $$;
+
+
+--
+-- Name: admin_essai(boolean); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.admin_essai(p_actif boolean) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  perform public.exiger_admin();
+  update public.reglages set essai = coalesce(p_actif, false) where seul;
+  perform public.noter_journal(case when p_actif then 'Mode essai activé' else 'Mode essai arrêté' end, '');
 end $$;
 
 
@@ -435,7 +450,7 @@ CREATE FUNCTION public.artisan_concerne(p_demande uuid) RETURNS uuid
   select a.id from public.demandes d
   join public.artisans a on a.metier = d.metier and a.ville = d.ville and a.user_id = auth.uid() and a.statut = 'valide'
   join public.profils c on c.id = d.client_id and not c.bloque
-  where d.id = p_demande and d.etape = 'publiee' and d.client_id <> auth.uid() and public.numero_ok(c.id) and public.compte_verifie();
+  where d.id = p_demande and d.etape = 'publiee' and d.client_id <> auth.uid() and public.compte_ok(c.id) and public.compte_verifie();
 $$;
 
 
@@ -467,8 +482,8 @@ CREATE FUNCTION public.code_a_envoyer() RETURNS text
     AS $$
 declare v_code text;
 begin
-  if (select numero_whatsapp from public.reglages) is null or public.numero_ok(auth.uid())
-    or not exists (select 1 from public.profils p join auth.users u on u.id = p.id where p.id = auth.uid() and not p.bloque and nullif(u.phone, '') is not null) then return null; end if;
+  if (select numero_whatsapp from public.reglages) is null or public.compte_ok(auth.uid())
+    or not exists (select 1 from public.profils where id = auth.uid() and not bloque) then return null; end if;
   v_code := (('x' || substr(md5(gen_random_uuid()::text || gen_random_uuid()::text), 1, 8))::bit(32)::bigint % 900000 + 100000)::text;
   insert into public.codes_a_envoyer as c values (auth.uid(), v_code, now() + interval '24 hours')
     on conflict (compte) do update set code = case when c.expire_le > now() + interval '1 hour' then c.code else excluded.code end,
@@ -479,6 +494,20 @@ end $$;
 
 
 --
+-- Name: compte_ok(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.compte_ok(p_compte uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select (exists (select 1 from public.profils where id = p_compte) and (select essai from public.reglages)) or public.numero_ok(p_compte)
+    or exists (select 1 from auth.users u where u.id = p_compte and nullif(u.email, '') is not null and u.email_confirmed_at is not null
+      and coalesce(u.raw_app_meta_data ->> 'essai', '') <> 'true');
+$$;
+
+
+--
 -- Name: compte_verifie(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -486,7 +515,7 @@ CREATE FUNCTION public.compte_verifie() RETURNS boolean
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO ''
     AS $$
-  select (public.est_admin() or public.numero_ok(auth.uid()))
+  select (public.est_admin() or public.compte_ok(auth.uid()))
     and not exists (select 1 from public.profils where id = auth.uid() and bloque);
 $$;
 
@@ -526,6 +555,18 @@ CREATE FUNCTION public.demandes_pour_moi() RETURNS json
     left join public.reponses m on m.demande_id = d.id and m.artisan_id = a.id
     where a.user_id = auth.uid() and (d.artisan_id = a.id or m.artisan_id is not null or public.artisan_concerne(d.id) is not null)
     order by d.cree_le desc limit 100) x;
+$$;
+
+
+--
+-- Name: essai_ouvert(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.essai_ouvert() RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select (select essai from public.reglages) and (select count(*) < 30 from auth.users where created_at > now() - interval '1 hour');
 $$;
 
 
@@ -579,15 +620,15 @@ CREATE FUNCTION public.message_whatsapp_recu(p_numero text, p_texte text) RETURN
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $_$
-declare v_compte uuid;
+declare v_comptes uuid[];
 begin
-  delete from public.codes_a_envoyer c using auth.users u, public.profils p
-    where u.id = c.compte and p.id = c.compte and not p.bloque and c.expire_le > now()
-      and ltrim(u.phone, '+') = p_numero and p_texte ~ ('(^|[^0-9])' || c.code || '([^0-9]|$)')
-    returning c.compte into v_compte;
-  if v_compte is null then return false; end if;
-  update public.profils set numero_verifie = true where id = v_compte;
-  delete from public.codes_numero where compte = v_compte;
+  with x as (delete from public.codes_a_envoyer c using public.profils p
+    where p.id = c.compte and not p.bloque and c.expire_le > now()
+      and ltrim(p.telephone, '+') = p_numero and p_texte ~ ('(^|[^0-9])' || c.code || '([^0-9]|$)')
+    returning c.compte) select array_agg(compte) into v_comptes from x;
+  if v_comptes is null then return false; end if;
+  update public.profils set numero_verifie = true where id = any (v_comptes);
+  delete from public.codes_numero where compte = any (v_comptes);
   return true;
 end $_$;
 
@@ -1123,6 +1164,7 @@ CREATE TABLE public.reglages (
     whatsapp boolean DEFAULT false NOT NULL,
     whatsapp_depuis timestamp with time zone,
     numero_whatsapp text,
+    essai boolean DEFAULT false NOT NULL,
     CONSTRAINT reglages_numero_whatsapp_check CHECK ((numero_whatsapp ~ '^[1-9][0-9]{8,14}$'::text)),
     CONSTRAINT reglages_seul_check CHECK (seul)
 );
@@ -1760,6 +1802,15 @@ GRANT ALL ON FUNCTION public.admin_equipe() TO authenticated;
 
 
 --
+-- Name: FUNCTION admin_essai(p_actif boolean); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.admin_essai(p_actif boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.admin_essai(p_actif boolean) TO service_role;
+GRANT ALL ON FUNCTION public.admin_essai(p_actif boolean) TO authenticated;
+
+
+--
 -- Name: FUNCTION admin_liberer_demande(p_demande uuid); Type: ACL; Schema: public; Owner: -
 --
 
@@ -1904,6 +1955,14 @@ GRANT ALL ON FUNCTION public.code_a_envoyer() TO authenticated;
 
 
 --
+-- Name: FUNCTION compte_ok(p_compte uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.compte_ok(p_compte uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.compte_ok(p_compte uuid) TO service_role;
+
+
+--
 -- Name: FUNCTION compte_verifie(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -1928,6 +1987,14 @@ GRANT ALL ON FUNCTION public.contact_demande(p_demande uuid) TO authenticated;
 REVOKE ALL ON FUNCTION public.demandes_pour_moi() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.demandes_pour_moi() TO service_role;
 GRANT ALL ON FUNCTION public.demandes_pour_moi() TO authenticated;
+
+
+--
+-- Name: FUNCTION essai_ouvert(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.essai_ouvert() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.essai_ouvert() TO service_role;
 
 
 --

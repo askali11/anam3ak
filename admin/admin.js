@@ -7,7 +7,7 @@ const METIERS = ['Plombier', 'Électricien', 'Peintre', 'Menuisier', 'Maçon', '
 const VILLES = ['Agadir', 'Casablanca', 'Fès', 'Marrakech', 'Meknès', 'Oujda', 'Rabat', 'Tanger', 'Témara'];
 const STATUTS = {en_attente: ['À vérifier', 'att'], valide: ['En ligne', 'ok'], refuse: ['Hors ligne', 'ko']};
 const ETAPES = {publiee: 'Ouverte', acceptee: 'Artisan choisi', terminee: 'À noter', notee: 'Notée'};
-let numeroSite = '', whatsapp = false, R = {}, artisans = [], demandes = [], avis = [], comptes = [], equipe = {admins: [], journal: []}, paliers = [];
+let essai = false, numeroSite = '', whatsapp = false, R = {}, artisans = [], demandes = [], avis = [], comptes = [], equipe = {admins: [], journal: []}, paliers = [];
 let onglet = 'accueil', exemples = false;
 const F = {artisans: {q: '', statut: '', ville: '', metier: ''}, demandes: {q: '', etape: ''}, avis: {q: '', vu: ''}, comptes: {q: '', type: ''}};
 
@@ -54,7 +54,7 @@ const agir = async (nom, args, message) => { await API.rpc(nom, args); if (dlg.o
 
 // ---------- Chargement ----------
 async function charger() {
-  const r = (await API.lire('reglages?select=whatsapp,numero_whatsapp'))[0]; whatsapp = r?.whatsapp === true; numeroSite = r?.numero_whatsapp || '';
+  const r = (await API.lire('reglages?select=whatsapp,numero_whatsapp,essai'))[0]; essai = r?.essai === true; whatsapp = r?.whatsapp === true; numeroSite = r?.numero_whatsapp || '';
   [R, artisans, demandes, avis, comptes, equipe, paliers] = await Promise.all([API.rpc('admin_resume'), API.rpc('admin_artisans'),
     API.rpc('admin_demandes', {p_exemples: exemples}), API.rpc('admin_avis', {p_exemples: exemples}), API.rpc('admin_comptes', {p_exemples: exemples}),
     API.rpc('admin_equipe'), API.lire('paliers?select=*&order=rang.asc')]);
@@ -183,7 +183,7 @@ function envoyerCode(c) {
 function vComptes() {
   return [el('h1', {textContent: 'Comptes'}), ...filtrable('comptes', [['type', [['client', 'Clients'], ['artisan', 'Artisans'], ['verifier', 'Numéro à vérifier'], ['bloque', 'Bloqués']], 'Tous les comptes']],
     f => comptes.filter(c => (!f.type || (f.type === 'bloque' ? c.bloque : f.type === 'verifier' ? attente().includes(c) : f.type === 'artisan' ? c.artisan : !c.artisan)) && contient(f.q, c.nom, c.telephone, c.email)),
-    c => el('article', {className: 'item'}, el('div', {className: 'haut'}, el('h3', {textContent: c.nom}), c.exemple && tag('Exemple'), c.admin && tag('Administrateur', 'ok'), c.tel_verifie && !c.admin ? tag('WhatsApp vérifié', 'ok') : !c.admin && !c.exemple && tag(c.code_envoye ? 'Code envoyé' : 'Numéro à vérifier', 'att'), c.artisan && tag(c.artisan), c.trophee && tag('Parrain ' + c.trophee), c.bloque && tag('Bloqué', 'ko')),
+    c => el('article', {className: 'item'}, el('div', {className: 'haut'}, el('h3', {textContent: c.nom}), c.exemple && tag('Exemple'), c.admin && tag('Administrateur', 'ok'), c.tel_verifie && !c.admin ? !essai && !c.exemple && tag('Vérifié', 'ok') : !c.admin && !c.exemple && tag(c.code_envoye ? 'Code envoyé' : 'Numéro à vérifier', 'att'), c.artisan && tag(c.artisan), c.trophee && tag('Parrain ' + c.trophee), c.bloque && tag('Bloqué', 'ko')),
       el('p', {}, contact(c.email || 'Téléphone', c.telephone)), p(`Inscrit le ${date(c.cree_le)}. ${c.demandes} demande${c.demandes > 1 ? 's' : ''}, ${c.filleuls} filleul${c.filleuls > 1 ? 's' : ''} validé${c.filleuls > 1 ? 's' : ''}`, 'note'),
       !c.admin && el('div', {className: 'act'}, attente().includes(c) && btn(c.code_envoye ? 'Renvoyer un code' : 'Envoyer le code', () => envoyerCode(c)), c.bloque ? btn('Débloquer', () => agir('admin_bloquer', {p_compte: c.id, p_bloque: false}, c.artisan ? 'Compte débloqué. Remettez sa fiche en ligne dans Artisans' : 'Compte débloqué'), 'alt')
         : btn('Bloquer', () => confirmer(`Bloquer ${c.nom} ?`, 'Cette personne ne pourra plus publier de demande, ni répondre, ni noter, ni changer sa fiche. Si c\'est un artisan, il est retiré du site.', 'Oui, bloquer', () => agir('admin_bloquer', {p_compte: c.id, p_bloque: true}, 'Compte bloqué')), 'non'))),
@@ -195,6 +195,9 @@ function vReglages() {
   const nw = el('input', {type: 'tel', value: numeroSite && '+' + numeroSite, placeholder: '06 00 00 00 00', autocomplete: 'off'});
   return [el('h1', {textContent: 'Réglages'}),
     el('section', {}, el('h2', {textContent: 'Mon mot de passe'}), btn('Changer mon mot de passe', changerMdp, 'alt')),
+    el('section', {className: 'bloc'}, el('h2', {textContent: 'Mode essai'}), p(essai ? 'Actif : n\'importe qui peut s\'inscrire, sans vérification de l\'e-mail ni du numéro. À arrêter avant l\'ouverture au public.' : 'Arrêté : chaque nouvel utilisateur reçoit un code à 6 chiffres par e-mail.', 'note'),
+      el('div', {className: 'act'}, essai ? btn('Arrêter le mode essai', () => confirmer('Arrêter le mode essai ?', 'À faire quand l\'envoi des codes par e-mail est configuré dans Supabase. Les comptes créés pendant l\'essai perdent l\'accès.', 'Oui, arrêter', () => agir('admin_essai', {p_actif: false}, 'Mode essai arrêté')))
+        : btn('Activer le mode essai', () => confirmer('Activer le mode essai ?', 'Les nouveaux comptes auront accès au site sans aucune vérification.', 'Oui, activer', () => agir('admin_essai', {p_actif: true}, 'Mode essai activé')), 'alt'))),
     el('section', {className: 'bloc'}, el('h2', {textContent: 'Vérification gratuite par message reçu'}), p(numeroSite ? `Active : chaque nouvel utilisateur envoie son code au +${numeroSite}, et son compte se valide tout seul.` : 'Arrêtée. À activer quand le numéro d\'Anam3ak est branché chez Meta et qu\'un message de test est bien arrivé.', 'note'),
       champ('Numéro WhatsApp d\'Anam3ak', nw, 'Laissez vide pour revenir aux codes envoyés à la main.'), el('div', {className: 'act'}, btn('Enregistrer le numéro', () => agir('admin_numero_whatsapp', {p_numero: nw.value.trim() && inter(nw.value)}, 'Numéro enregistré')))),
     el('section', {className: 'bloc'}, el('h2', {textContent: 'Envoi des codes WhatsApp'}), p(whatsapp ? 'Automatique : le code part tout seul avec le compte Meta.' : 'À la main : vous envoyez chaque code depuis votre WhatsApp, dans Comptes.', 'note'),

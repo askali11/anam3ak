@@ -2,6 +2,7 @@
 insert into auth.users (id, email, phone, phone_confirmed_at) values
   ('00000000-0000-0000-0000-0000000000c1', null, '212600000011', now()), ('00000000-0000-0000-0000-0000000000c2', null, '212600000022', now()),
   ('00000000-0000-0000-0000-0000000000c3', 'm@test.ma', null, null), ('00000000-0000-0000-0000-0000000000ad', 'ad@test.ma', null, null);
+update auth.users set raw_app_meta_data = '{"essai": true}' where id = '00000000-0000-0000-0000-0000000000c3';
 insert into administrateurs values ('00000000-0000-0000-0000-0000000000ad');
 create temp table k (c text); grant all on k to authenticated;
 set role authenticated;
@@ -17,7 +18,12 @@ set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c2';
 insert into profils (id, nom, telephone) values (auth.uid(), 'Client Deux', '0600000022');
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c3';
 insert into profils (id, nom, telephone) values (auth.uid(), 'Par Mail', '0600000033');
-select pg_temp.egal(compte_verifie(), false, 'un e-mail confirmé ne suffit pas');
+select pg_temp.egal(compte_verifie(), false, 'un e-mail accepté pendant l''essai ne suffit pas');
+reset role; update auth.users set raw_app_meta_data = null where id = auth.uid(); set role authenticated;
+select pg_temp.egal(compte_verifie(), true, 'un e-mail confirmé par code suffit');
+reset role; update auth.users set email_confirmed_at = null where id = auth.uid(); set role authenticated;
+select pg_temp.egal(compte_verifie(), false, 'e-mail pas confirmé');
+reset role; update auth.users set email_confirmed_at = now(), raw_app_meta_data = '{"essai": true}' where id = auth.uid(); set role authenticated;
 
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000ad';
 select pg_temp.egal(compte_verifie(), true, 'l''administrateur garde son accès');
@@ -80,6 +86,19 @@ select pg_temp.egal(message_whatsapp_recu('212600000044', (select c from k)), fa
 set role authenticated; select pg_temp.egal(compte_verifie(), true, 'compte vérifié par message'); select pg_temp.egal(code_a_envoyer(), null, 'plus rien à vérifier');
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000ad'; select admin_numero_whatsapp('');
 select pg_temp.egal((select numero_whatsapp from reglages), null, 'arrêt');
+
+-- Mode essai : accès sans vérification, puis retour à la normale.
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c3';
+select pg_temp.egal(compte_verifie(), false, 'e-mail seul, hors essai'); select pg_temp.refuse('select admin_essai(true)'); select pg_temp.refuse('select essai_ouvert()');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000ad'; select admin_essai(true);
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c3'; select pg_temp.egal(compte_verifie(), true, 'accès en mode essai');
+set role service_role; select pg_temp.egal(essai_ouvert(), true, 'inscriptions ouvertes');
+set role authenticated; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000ad'; select admin_essai(false); select admin_numero_whatsapp('212600000099');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c3'; select pg_temp.egal(compte_verifie(), false, 'essai arrêté');
+update k set c = code_a_envoyer(); set role service_role;
+select pg_temp.egal(essai_ouvert(), false, 'inscriptions sans vérification fermées'); select pg_temp.egal(message_whatsapp_recu('212600000033', (select c from k)), false, 'numéro saisi autrement');
+set role authenticated; update profils set telephone = '+212600000033'; set role service_role;
+select pg_temp.egal(message_whatsapp_recu('212600000033', (select c from k)), true, 'compte par e-mail vérifié par message');
 
 set request.jwt.claim.sub = ''; set role anon;
 select pg_temp.refuse('select code_a_envoyer()'); select pg_temp.refuse($$select message_whatsapp_recu('212600000044', '123456')$$);

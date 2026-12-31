@@ -11,7 +11,7 @@ Application web pour chercher et qualifier les artisans au Maroc.
 - Score de confiance sur 100 : 40 points de vérifications, 60 points de notes clients
 - Après les travaux, le client note l'artisan
 - Fiches et avis des artisans réservés aux numéros vérifiés ; un visiteur ne voit que le nombre d'artisans
-- Inscription par numéro WhatsApp et mot de passe, sans e-mail ; numéro vérifié par un code à 6 chiffres
+- Inscription par e-mail et mot de passe, vérifiée par un code à 6 chiffres reçu par e-mail (Supabase : serveur SMTP et modèles « Confirm signup » et « Reset password » avec `{{ .Token }}`). Mode essai (Administration, Réglages) : aucune vérification, comptes créés par la fonction `supabase/functions/inscription`. **À arrêter avant l'ouverture au public**
 - Administration sur `/admin/` : artisans, demandes, avis, comptes, trophées, administrateurs, journal
 - Parrainage avec trophées : Bronze (1 filleul validé), Argent (3), Or (10), Diamant (25)
 

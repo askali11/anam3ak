@@ -19,11 +19,13 @@ const API = (() => {
   const MESSAGES = {
     invalid_credentials: 'Identifiant ou mot de passe incorrect',
     email_not_confirmed: 'Confirmez d\'abord votre adresse avec le lien reçu par e-mail',
-    user_already_exists: 'Un compte existe déjà avec ce numéro. Connectez-vous',
+    user_already_exists: 'Un compte existe déjà avec cet e-mail. Connectez-vous',
+    email_exists: 'Un compte existe déjà avec cet e-mail. Connectez-vous, ou utilisez une autre adresse',
+    validation_failed: 'Cette adresse e-mail n\'est pas acceptée',
     weak_password: 'Mot de passe trop faible : au moins 8 caractères, difficile à deviner',
     email_address_invalid: 'Cette adresse e-mail n\'est pas acceptée',
-    email_address_not_authorized: 'L\'inscription n\'est pas encore ouverte à cette adresse',
-    over_email_send_rate_limit: 'Trop d\'e-mails envoyés. Réessayez dans une heure',
+    email_address_not_authorized: 'L\'envoi des codes par e-mail n\'est pas encore configuré',
+    over_email_send_rate_limit: 'Un code a déjà été envoyé. Attendez un peu avant d\'en demander un autre',
     signup_disabled: 'Les inscriptions sont fermées pour le moment',
     phone_not_confirmed: 'Votre numéro n\'est pas encore vérifié. Demandez un nouveau code',
     phone_exists: 'Un compte existe déjà avec ce numéro. Connectez-vous',
@@ -76,6 +78,11 @@ const API = (() => {
     connexion: (qui, password) => appel('/auth/v1/token?grant_type=password', {method: 'POST', body: {[qui.includes('@') ? 'email' : 'phone']: qui, password}}).then(garde),
     // Le code à 6 chiffres est créé et comparé par Supabase : le site ne le connaît jamais.
     inscriptionTel: (phone, password, data) => appel('/auth/v1/signup', {method: 'POST', body: {phone, password, data, channel: 'sms'}}).then(garde),
+    inscription: (email, password, data) => appel('/auth/v1/signup?redirect_to=' + encodeURIComponent(RETOUR), {method: 'POST', body: {email, password, data}}).then(garde),
+    // Mode essai : l'adresse n'est pas vérifiée.
+    inscriptionEssai: (email, password, data) => appel('/functions/v1/inscription', {method: 'POST', body: {email, password, data}}),
+    renvoyerCodeEmail: (email, oubli) => oubli ? appel('/auth/v1/recover', {method: 'POST', body: {email}}) : appel('/auth/v1/resend', {method: 'POST', body: {type: 'signup', email}}),
+    verifierCodeEmail: (email, token, oubli) => appel('/auth/v1/verify', {method: 'POST', body: {type: oubli ? 'recovery' : 'signup', email, token}}).then(garde),
     envoyerCode: (phone, nouveau) => nouveau ? appel('/auth/v1/resend', {method: 'POST', body: {type: 'sms', phone}})
       : appel('/auth/v1/otp', {method: 'POST', body: {phone, create_user: false, channel: 'sms'}}),
     verifierCode: (phone, token) => appel('/auth/v1/verify', {method: 'POST', body: {type: 'sms', phone, token}}).then(garde),

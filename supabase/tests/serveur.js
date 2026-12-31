@@ -4,7 +4,7 @@
 const http = require('http'), fs = require('fs'), path = require('path'), {execFile} = require('child_process');
 const racine = path.join(__dirname, '..', '..'), comptes = new Map();
 // Le code WhatsApp est écrit dans le journal du serveur au lieu d'être envoyé.
-const donnerCode = c => { c.code = String(Math.floor(1e5 + Math.random() * 9e5)); console.log('CODE', c.phone, c.code); };
+const donnerCode = c => { c.code = String(Math.floor(1e5 + Math.random() * 9e5)); console.log('CODE', c.phone || c.email, c.code); };
 const q = v => v === null || v === undefined ? 'null' : `'${String(v).replace(/'/g, "''")}'`;
 const id = n => '"' + n.replace(/"/g, '') + '"';
 const psql = sql => new Promise((ok, ko) => execFile('psql', ['-qXAt', '-v', 'ON_ERROR_STOP=1', '-c', sql], {maxBuffer: 1e8}, (e, out, err) =>
@@ -27,10 +27,22 @@ http.createServer(async (req, res) => {
       c.verifie = new Date().toISOString(); await psql(`update auth.users set phone_confirmed_at = now() where id = ${q(c.id)}`); return dit(200, session(c));
     }
     if (p === '/auth/v1/settings') return dit(200, {external: {phone: true}, phone_autoconfirm: !process.env.CODES});
-    if (p === '/auth/v1/resend' || p === '/auth/v1/otp') { const c = comptes.get(body.phone); if (!c) return dit(422, {error_code: 'otp_disabled'}); donnerCode(c); return dit(200, {}); }
+    if (body.phone && (p === '/auth/v1/resend' || p === '/auth/v1/otp')) { const c = comptes.get(body.phone); if (!c) return dit(422, {error_code: 'otp_disabled'}); donnerCode(c); return dit(200, {}); }
     if (p === '/auth/v1/verify') {
-      const c = comptes.get(body.phone); if (!c?.code || c.code !== body.token) return dit(403, {error_code: 'otp_expired'});
-      c.code = null; c.verifie = new Date().toISOString(); await psql(`update auth.users set phone_confirmed_at = now() where id = ${q(c.id)}`); return dit(200, session(c));
+      const c = comptes.get(body.phone || body.email); if (!c?.code || c.code !== body.token) return dit(403, {error_code: 'otp_expired'});
+      c.code = null; if (c.email) { c.attend = false; await psql(`update auth.users set email_confirmed_at = now() where id = ${q(c.id)}`); return dit(200, session(c)); }
+      c.verifie = new Date().toISOString(); await psql(`update auth.users set phone_confirmed_at = now() where id = ${q(c.id)}`); return dit(200, session(c));
+    }
+    if (p === '/functions/v1/inscription') {
+      if (await psql('select public.essai_ouvert()') !== 't') return dit(403, {error_code: 'signup_disabled'});
+      if (comptes.has(body.email)) return dit(400, {error_code: 'email_exists'});
+      const c = {id: require('crypto').randomUUID(), ...body}; comptes.set(body.email, c);
+      await psql(`insert into auth.users (id, email, email_confirmed_at) values (${q(c.id)}, ${q(c.email)}, now())`); return dit(200, {});
+    }
+    if (body.email && ['/auth/v1/signup', '/auth/v1/resend', '/auth/v1/recover'].includes(p) && process.env.CODES) {
+      let c = comptes.get(body.email); if (!c && p !== '/auth/v1/signup') return dit(200, {});
+      if (!c) { c = {id: require('crypto').randomUUID(), ...body, attend: true}; comptes.set(body.email, c); await psql(`insert into auth.users (id, email, email_confirmed_at) values (${q(c.id)}, ${q(c.email)}, null)`); }
+      donnerCode(c); return dit(200, {id: 'x'});
     }
     if (p === '/auth/v1/signup') {
       if (comptes.has(body.email)) return dit(422, {error_code: 'user_already_exists'});
@@ -41,6 +53,7 @@ http.createServer(async (req, res) => {
     if (p === '/auth/v1/token') {
       const c = body.refresh_token ? [...comptes.values()].find(x => x.id === body.refresh_token) : comptes.get(body.email || body.phone);
       if (c && body.phone && c.password === body.password && !c.verifie) return dit(400, {error_code: 'phone_not_confirmed'});
+      if (c?.attend && c.password === body.password) return dit(400, {error_code: 'email_not_confirmed'});
       return c && (body.refresh_token || c.password === body.password) ? dit(200, session(c)) : dit(400, {error_code: 'invalid_credentials'});
     }
     if (p === '/auth/v1/user' && req.method === 'PUT') { const c = [...comptes.values()].find(x => x.id === u); c.password = body.password; return dit(200, {id: c.id}); }

@@ -52,16 +52,16 @@ nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var
 <div class="wrap page cx">
   <div class="tete"><img src="logo.svg" alt=""><h1>Bienvenue sur Anam3ak</h1></div>
   <form class="form" id="code" hidden>
-    <h3 class="full">Entrez le code reçu sur WhatsApp</h3>
-    <p class="full">Nous venons d'envoyer un code à 6 chiffres au <b id="c-tel"></b>. Si vous aviez déjà un compte, connectez-vous.</p>
+    <h3 class="full" id="c-titre">Entrez le code reçu</h3>
+    <p class="full">Nous venons d'envoyer un code à 6 chiffres à <b id="c-tel"></b>. <span id="c-spam">Regardez aussi dans les courriers indésirables.</span> Si vous aviez déjà un compte, connectez-vous.</p>
     <label class="full">Code à 6 chiffres<input id="c-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" title="6 chiffres" required style="font-size:26px;letter-spacing:.3em"></label>
     <button class="btn full">Valider le code</button>
     <button class="btn alt" type="button" data-recode id="c-re">Renvoyer un code</button>
-    <button class="btn alt" type="button" data-annule>Changer de numéro</button>
+    <button class="btn alt" type="button" data-annule>Revenir</button>
   </form>
   <form class="form" id="login">
     <h3 class="full">Se connecter</h3>
-    <label>Numéro WhatsApp<input id="l-email" name="qui" type="text" placeholder="06 00 00 00 00" required autocomplete="username"></label>
+    <label>E-mail<input id="l-email" name="qui" type="text" inputmode="email" autocapitalize="none" placeholder="nom@exemple.com" required autocomplete="username"></label>
     <label>Mot de passe<input id="l-mdp" name="mdp" type="password" required autocomplete="current-password"></label>
     <button class="btn full">Se connecter</button>
     <button class="lien full" type="button" data-oubli>Mot de passe oublié</button>
@@ -69,10 +69,10 @@ nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var
   <form class="form" id="signup" hidden>
     <h3 class="full">Créer un compte, client ou artisan</h3>
     <label>Nom complet<input id="s-nom" name="nom" required minlength="2" maxlength="60" autocomplete="name"></label>
+    <label>E-mail<input id="s-email" name="email" type="email" required maxlength="200" placeholder="nom@exemple.com" autocomplete="email"></label>
     <label>Numéro WhatsApp<input id="s-tel" name="tel" type="tel" required pattern="\+?[0-9][0-9 .\-]{8,18}" placeholder="06 00 00 00 00" title="Au moins 9 chiffres" autocomplete="tel"></label>
     <label>Mot de passe<input id="s-mdp" name="mdp" type="password" required minlength="8" autocomplete="new-password"></label>
     <label class="full">Code de parrainage, si vous en avez un<input id="s-parrain" name="parrain" maxlength="7" autocomplete="off"></label>
-    <p class="full">Pas besoin d'e-mail. Vous vérifierez ensuite ce numéro avec WhatsApp.</p>
     <button class="btn full">Créer mon compte</button>
     <p class="note full">Votre téléphone n'est montré qu'à l'artisan que vous choisissez, ou au client qui vous choisit, et aux administrateurs du site.</p>
   </form>
@@ -125,7 +125,7 @@ nav a[aria-current]{color:var(--link);font-weight:700;box-shadow:inset 0 3px var
     <ol><li><b>Vous publiez votre besoin</b><span>Le métier, la ville et quelques mots suffisent.</span></li>
     <li><b>Les artisans vous répondent</b><span>Chacun donne son prix. Vous comparez aussi son score et ses avis.</span></li>
     <li><b>Vous choisissez</b><span>Vos téléphones s'échangent à ce moment-là. Après les travaux, vous notez l'artisan.</span></li></ol></div>
-  <div class="pro"><div><h2>Vous êtes artisan ?</h2><p>Recevez les demandes de votre ville et proposez votre prix. Il suffit d'un numéro WhatsApp, sans e-mail.</p></div><a class="btn" href="#chantiers">Trouver des chantiers</a></div>
+  <div class="pro"><div><h2>Vous êtes artisan ?</h2><p>Recevez les demandes de votre ville et proposez votre prix. L'inscription est gratuite.</p></div><a class="btn" href="#chantiers">Trouver des chantiers</a></div>
   <p class="note fin"><a href="#artisans">Voir les artisans inscrits</a>, ou <a href="#confiance">comprendre le score de confiance</a>.</p>
 </div>
 </section>
@@ -243,7 +243,7 @@ dialog::backdrop{background:#0b0d28b3}
 <div id="toast" role="status" hidden></div>
 
 <script src="quartiers.js?v=3"></script>
-<script src="api.js?v=6"></script>
-<script src="app.js?v=13"></script>
+<script src="api.js?v=7"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>

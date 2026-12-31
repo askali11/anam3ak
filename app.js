@@ -18,7 +18,7 @@ const VERIFS = {id: ['Identité', 15], metier: ['Métier', 15], ref: ['Référen
 const CRITERES = ['Qualité', 'Ponctualité', 'Prix respecté', 'Propreté'];
 
 // ---------- État, chargé depuis la base ----------
-let numeroSite = null, aEnvoyer = null, manuel = false, whatsapp = false, verifie = false, code = null, reprise = 0;
+let essai = false, numeroSite = null, aEnvoyer = null, manuel = false, whatsapp = false, verifie = false, code = null, reprise = 0;
 let annuaire = [], apercu = [], demandes = [], reponses = [], chantiers = [], classement = [], paliers = [];
 let profil = null, fiche = null, parrainage = null, admin = false, charge = false, nouveauMdp = false;
 const trouve = id => annuaire.find(a => a.id === id);
@@ -31,7 +31,7 @@ const demande = d => ({...d, arr: d.secteur || '', quartier: d.quartier || ''});
 const moyenne = a => a.notes.reduce((s, x) => s + x, 0) / 4;
 
 async function chargePublic() {
-  const r = (await API.lire('reglages?select=whatsapp,numero_whatsapp').catch(() => []))[0]; whatsapp = r?.whatsapp === true; numeroSite = r?.numero_whatsapp || null;
+  const r = (await API.lire('reglages?select=whatsapp,numero_whatsapp,essai').catch(() => []))[0]; essai = r?.essai === true; whatsapp = r?.whatsapp === true; numeroSite = r?.numero_whatsapp || null;
   verifie = !!API.user && await API.rpc('compte_verifie') === true;
   // Sans numéro vérifié, la base ne donne que des nombres : aucune fiche ne sort.
   const [a, c, p] = await Promise.all([verifie ? API.lire('artisans_publics?select=*') : API.rpc('apercu_annuaire'), API.lire('classement_parrains?select=*'), API.lire('paliers?select=*&order=rang.asc')]);
@@ -91,7 +91,7 @@ function listeVisiteur(m, v) {
   const l = apercu.filter(x => (!m || x.metier === m) && (!v || x.ville === v)), n = l.reduce((s, x) => s + x.nombre, 0), ex = l.reduce((s, x) => s + x.exemples, 0);
   $('count').textContent = combien(n, v); $('proche').textContent = '';
   $('list').innerHTML = !charge ? '' : '<div style="grid-column:1/-1">' + vide(API.user ? 'Vérifiez votre numéro pour voir les artisans' : 'Inscrivez-vous pour voir les artisans',
-    'Pour protéger les artisans, leurs fiches et leurs avis sont réservés aux personnes dont le numéro WhatsApp est vérifié. ' + (API.user ? 'Tapez le code que vous recevez sur WhatsApp.' : 'C\'est gratuit, et il ne faut pas d\'e-mail.') + (ex ? ` ${ex === n ? 'Pour le moment, ce sont des fiches' : ex + ' sont des fiches'} d'exemple.` : ''),
+    'Pour protéger les artisans, leurs fiches et leurs avis sont réservés aux personnes dont le numéro WhatsApp est vérifié. ' + (API.user ? 'Tapez le code que vous recevez sur WhatsApp.' : 'C\'est gratuit.') + (ex ? ` ${ex === n ? 'Pour le moment, ce sont des fiches' : ex + ' sont des fiches'} d'exemple.` : ''),
     `<a class="btn" href="#compte">${API.user ? 'Taper mon code' : 'Créer un compte ou se connecter'}</a>`) + '</div>';
 }
 
@@ -145,7 +145,7 @@ function mesChantiers() {
   const ok = fiche?.statut === 'valide', ouvertes = chantiers.filter(d => d.etat === 'ouverte'), ordre = {choisi: 0, ouverte: 1, repondu: 2, perdue: 3};
   $('b-chantiers').hidden = !ouvertes.length; $('b-chantiers').textContent = ouvertes.length;
   const ici = fiche && {...fiche, arr: fiche.secteur || '', quartier: fiche.quartier || ''};
-  $('chantiers').innerHTML = !profil ? vide('Recevez les demandes de votre ville', 'Inscrivez-vous avec votre numéro WhatsApp, créez votre fiche d\'artisan, puis répondez aux clients avec votre prix.', '<a class="btn" href="#compte">S\'inscrire ou se connecter</a>')
+  $('chantiers').innerHTML = !profil ? vide('Recevez les demandes de votre ville', 'Inscrivez-vous, créez votre fiche d\'artisan, puis répondez aux clients avec votre prix.', '<a class="btn" href="#compte">S\'inscrire ou se connecter</a>')
     : !fiche ? vide('Créez votre fiche d\'artisan', 'Dites votre métier et votre ville pour voir les demandes des clients.', `<a class="btn" href="#compte">${verifie ? 'Créer ma fiche' : 'Vérifier mon numéro d\'abord'}</a>`)
     : (ok ? `<p>Demandes pour : <b>${esc(fiche.metier)}, ${esc(fiche.ville)}</b></p>` : vide(STATUTS[fiche.statut][0], fiche.statut === 'refuse' && fiche.motif ? 'Motif : ' + esc(fiche.motif) : 'Vous verrez les demandes des clients dès que votre fiche sera vérifiée.'))
     + ([...chantiers].sort((a, b) => ordre[a.etat] - ordre[b.etat] || distance(a, ici) - distance(b, ici) || new Date(b.cree_le) - new Date(a.cree_le)).map(d => {
@@ -198,12 +198,13 @@ function numero(saisie) {
   if (!/^(212[5-8]\d{8}|(?!212)[1-9]\d{8,14})$/.test(n)) throw new Error('Ce numéro est incorrect. Exemple : 06 12 34 56 78');
   return '+' + n;
 }
-const identifiant = f => { const v = f.elements.qui.value.trim(); return v.includes('@') ? v : numero(v); }; // l'e-mail ne sert qu'aux administrateurs
+const identifiant = f => { const v = f.elements.qui.value.trim(); return v.includes('@') ? v : numero(v); }; // les premiers comptes, créés avec un numéro, marchent encore
 // La page de connexion montre une seule chose à la fois : se connecter, s'inscrire, ou taper le code reçu.
 let inscription = false;
 function modeInscription() {
   $('code').hidden = !code; $('login').hidden = !!code || inscription; $('signup').hidden = !!code || !inscription;
-  $('bascule').hidden = !!code; $('bascule').textContent = inscription ? 'J\'ai déjà un compte' : 'Créer un compte'; $('c-tel').textContent = code?.tel || '';
+  $('bascule').hidden = !!code; $('bascule').textContent = inscription ? 'J\'ai déjà un compte' : 'Créer un compte'; $('c-tel').textContent = code?.email || code?.tel || '';
+  $('c-titre').textContent = code?.tel ? 'Entrez le code reçu sur WhatsApp' : 'Entrez le code reçu par e-mail'; $('c-spam').hidden = !!code?.tel;
 }
 
 function compte() {
@@ -331,7 +332,7 @@ document.addEventListener('click', e => {
   else if (d.crit) { notes[d.crit] = +d.n; b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); }
   else if ('copie' in d) navigator.clipboard.writeText(lien()).then(() => toast('Lien copié'), () => toast(lien()));
   else if ('sortir' in d) fais(b, async () => { await API.deconnexion(); annuaire = []; history.replaceState(null, '', location.pathname); await recharge(); toast('Vous êtes déconnecté'); });
-  else if ('recode' in d) fais(null, async () => { await API.envoyerCode(code.tel, code.nouveau); patiente(); toast('Nouveau code envoyé sur WhatsApp'); });
+  else if ('recode' in d) fais(null, async () => { await (code.email ? API.renvoyerCodeEmail(code.email, code.oubli) : API.envoyerCode(code.tel, code.nouveau)); patiente(); toast('Nouveau code envoyé'); });
   else if ('annule' in d) attendre(null);
   else if ('manuel' in d) { manuel = true; compte(); $('verif').scrollIntoView({block: 'center'}); }
   else if ('inscription' in d) { inscription = !inscription; modeInscription(); scrollTo(0, 0); $(inscription ? 's-nom' : 'l-email').focus({preventScroll: true}); }
@@ -341,7 +342,7 @@ document.addEventListener('click', e => {
     const qui = identifiant(f);
     if (!qui.includes('@') && !whatsapp) return toast('Écrivez à Anam3ak sur WhatsApp pour retrouver votre accès');
     if (!qui.includes('@')) { await API.envoyerCode(qui); return attendre({tel: qui, oubli: true}); }
-    await API.oubli(f.elements.qui.value.trim()); toast('Si ce compte existe, un lien vient d\'être envoyé par e-mail');
+    await API.oubli(qui); attendre({email: qui, oubli: true}); toast('Si ce compte existe, un code vient d\'être envoyé par e-mail');
   });
 });
 
@@ -370,6 +371,7 @@ const ENVOIS = {
     const qui = identifiant(f);
     try { await API.connexion(qui, f.elements.mdp.value); }
     catch (e) {
+      if (e.code === 'email_not_confirmed') { attendre({email: qui}); return API.renvoyerCodeEmail(qui); }
       if (e.code !== 'phone_not_confirmed') throw e;
       await API.envoyerCode(qui, true); return attendre({tel: qui, nouveau: true});
     }
@@ -378,9 +380,10 @@ const ENVOIS = {
   async signup(f) {
     const e = f.elements, parrain = e.parrain.value.trim();
     const tel = numero(e.tel.value);
-    const s = await API.inscriptionTel(tel, e.mdp.value, {nom: e.nom.value.trim(), telephone: tel, ...(parrain && {parrain})});
-    f.reset(); if (!s) return attendre({tel, nouveau: true});
-    await bienvenue('Compte créé. Il reste à vérifier votre numéro');
+    const email = e.email.value.trim(), mdp = e.mdp.value, data = {nom: e.nom.value.trim(), telephone: tel, ...(parrain && {parrain})};
+    if (essai) { await API.inscriptionEssai(email, mdp, data); await API.connexion(email, mdp); }
+    else if (!await API.inscription(email, mdp, data)) { f.reset(); inscription = false; return attendre({email}); }
+    f.reset(); await bienvenue('Compte créé. Bienvenue');
   },
   async verif(f) {
     const r = await API.rpc('verifier_numero', {p_code: $('v-code').value});
@@ -389,9 +392,9 @@ const ENVOIS = {
     await recharge(); scrollTo(0, 0); toast('Numéro vérifié. Bienvenue');
   },
   async code() {
-    const c = code; await API.verifierCode(c.tel, $('c-code').value);
+    const c = code; await (c.email ? API.verifierCodeEmail(c.email, $('c-code').value, c.oubli) : API.verifierCode(c.tel, $('c-code').value));
     nouveauMdp = !!c.oubli; attendre(null);
-    await bienvenue(c.oubli ? 'Numéro vérifié. Choisissez un nouveau mot de passe' : 'Numéro vérifié. Bienvenue');
+    await bienvenue(c.oubli ? 'Code accepté. Choisissez un nouveau mot de passe' : 'Compte vérifié. Bienvenue');
   },
   async mdp(f) { await API.motDePasse($('n-mdp').value); nouveauMdp = false; f.reset(); compte(); toast('Mot de passe changé'); },
   async join(f) {
