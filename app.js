@@ -182,8 +182,6 @@ const ATTENTE = 'anam3ak-code';
 try { code = JSON.parse(sessionStorage.getItem(ATTENTE)); } catch {}
 function attendre(c) {
   code = c; try { c ? sessionStorage.setItem(ATTENTE, JSON.stringify(c)) : sessionStorage.removeItem(ATTENTE); } catch {}
-  // Le code se tape dans Mon compte : depuis l'accueil, on y va.
-  if (c && location.hash !== '#compte') { location.hash = 'compte'; route(); }
   $('code').reset(); compte(); if (c) { patiente(); $('c-code').focus(); $('code').scrollIntoView({block: 'center'}); }
 }
 function patiente() {
@@ -197,16 +195,17 @@ function numero(indicatif, saisie) {
   if (!/^[1-9]\d{8,14}$/.test(n)) throw new Error('Ce numéro de téléphone est incorrect');
   return '+' + n;
 }
-// Les formulaires de connexion et d'inscription existent deux fois (accueil et Mon compte) : leurs champs se lisent par nom.
 const identifiant = f => { const v = f.elements.qui.value.trim(); return v.includes('@') ? v : numero(f.elements.pays.value, v); }; // l'e-mail ne sert qu'aux administrateurs
+// La page de connexion montre une seule chose à la fois : se connecter, s'inscrire, ou taper le code reçu.
+let inscription = false;
 function modeInscription() {
-  $('code').hidden = !code; $('login').hidden = $('signup').hidden = !$('code').hidden; $('c-tel').textContent = code?.tel || '';
+  $('code').hidden = !code; $('login').hidden = !!code || inscription; $('signup').hidden = !!code || !inscription;
+  $('bascule').hidden = !!code; $('bascule').textContent = inscription ? 'J\'ai déjà un compte' : 'Créer un compte'; $('c-tel').textContent = code?.tel || '';
 }
 
 function compte() {
-  modeInscription();
-  $('entree').hidden = !!API.user;
-  $('invite').hidden = !!API.user; $('mdp').hidden = !nouveauMdp; $('dedans').hidden = !API.user;
+  modeInscription(); affiche();
+  $('mdp').hidden = !nouveauMdp;
   if (!API.user) return;
   $('moi').innerHTML = `<h2>${esc(profil?.nom || 'Mon compte')}</h2><p>${[API.user.email, profil?.telephone].filter(Boolean).map(esc).join(', ')}${verifie && !admin ? ' (vérifié)' : ''}</p>${admin ? '<p><a class="btn" href="admin/">Ouvrir l\'administration</a></p>' : ''}<div class="row"><button class="btn alt" data-sortir>Se déconnecter</button></div>`;
   $('join').hidden = !!fiche || !profil || !verifie; $('verif').hidden = verifie || !profil || profil.bloque;
@@ -258,12 +257,14 @@ function toast(m) {
 
 // ---------- Navigation ----------
 const VUES = ['accueil', 'demandes', 'chantiers', 'artisans', 'trophees', 'compte', 'confiance'];
-function route() {
-  const v = VUES.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'accueil';
-  VUES.forEach(x => $('v-' + x).hidden = x !== v);
+// Sans connexion, seule la page de connexion s'affiche, quelle que soit l'adresse demandée.
+function affiche() {
+  const h = location.hash.slice(1), v = !API.user ? 'connexion' : VUES.includes(h) ? h : 'accueil';
+  ['connexion', ...VUES].forEach(x => $('v-' + x).hidden = x !== v);
+  $('menu').hidden = !API.user;
   document.querySelectorAll('nav a').forEach(a => a.hash === '#' + v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  scrollTo(0, 0);
 }
+function route() { affiche(); scrollTo(0, 0); }
 addEventListener('hashchange', route);
 // Déjà sur l'accueil, l'adresse ne change pas : le logo remonte quand même en haut de la page.
 document.querySelector('.accueil').addEventListener('click', () => scrollTo(0, 0));
@@ -282,15 +283,12 @@ function deuxFois(b, texte, action) {
   const avant = b.textContent; b.dataset.sur = 1; b.textContent = texte;
   setTimeout(() => { if (b.isConnected) { delete b.dataset.sur; b.textContent = avant; } }, 6000);
 }
-// La demande écrite avant l'inscription est gardée sur l'appareil, puis publiée dès que le compte existe.
-const BROUILLON = 'anam3ak-brouillon';
+// Après la connexion : la page de demande, ou Mon compte s'il reste un code ou un mot de passe à saisir.
 async function bienvenue(message) {
-  await recharge(); let d = null;
-  try { d = JSON.parse(localStorage.getItem(BROUILLON)); localStorage.removeItem(BROUILLON); } catch {}
-  if (!d || !profil) { scrollTo(0, 0); return toast(message); }
-  await API.ajouter('demandes', d); await recharge();
-  if (verifie) { location.hash = 'demandes'; toast('Votre demande est publiée'); }
-  else { scrollTo(0, 0); toast('Demande enregistrée. Vérifiez votre numéro pour que les artisans la voient'); }
+  await recharge(); inscription = false;
+  if (!verifie || nouveauMdp) location.hash = 'compte';
+  else if (location.hash === '#compte') location.hash = 'accueil';
+  route(); toast(message);
 }
 
 // ---------- Événements ----------
@@ -316,14 +314,10 @@ document.addEventListener('click', e => {
   else if (d.suppr) deuxFois(b, 'Confirmer la suppression', () => fais(b, async () => { await API.supprimer('demandes?id=eq.' + d.suppr); await recharge(); toast('Demande supprimée'); }));
   else if (d.crit) { notes[d.crit] = +d.n; b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); }
   else if ('copie' in d) navigator.clipboard.writeText(lien()).then(() => toast('Lien copié'), () => toast(lien()));
-  else if ('sortir' in d) fais(b, async () => { await API.deconnexion(); annuaire = []; await recharge(); toast('Vous êtes déconnecté'); });
+  else if ('sortir' in d) fais(b, async () => { await API.deconnexion(); annuaire = []; history.replaceState(null, '', location.pathname); await recharge(); toast('Vous êtes déconnecté'); });
   else if ('recode' in d) fais(null, async () => { await API.envoyerCode(code.tel, code.nouveau); patiente(); toast('Nouveau code envoyé sur WhatsApp'); });
   else if ('annule' in d) attendre(null);
-  else if ('inscription' in d) {
-    const s = $('signup-a'); s.hidden = !s.hidden;
-    b.textContent = s.hidden ? 'Créer un compte' : 'Masquer l\'inscription'; b.setAttribute('aria-expanded', !s.hidden);
-    if (!s.hidden) { s.elements.nom.focus(); s.scrollIntoView({block: 'nearest', behavior: 'smooth'}); }
-  }
+  else if ('inscription' in d) { inscription = !inscription; modeInscription(); scrollTo(0, 0); $(inscription ? 's-nom' : 'l-email').focus({preventScroll: true}); }
   else if ('oubli' in d) fais(b, async () => {
     const f = b.form;
     if (!f.elements.qui.reportValidity()) return;
@@ -340,10 +334,6 @@ const ENVOIS = {
   async ask(f) {
     const d = {...lieuForm('a'), description: $('a-texte').value.trim(), delai: $('a-quand').value, budget_dh: +$('a-budget').value || null};
     if (d.description.length < 3) throw new Error('Décrivez votre besoin en quelques mots');
-    if (!profil) {
-      try { localStorage.setItem(BROUILLON, JSON.stringify(d)); } catch {}
-      location.hash = 'compte'; return toast('Dernière étape : créez votre compte pour publier votre demande');
-    }
     await API.ajouter('demandes', d);
     f.reset(); menuQuartier('a'); await recharge(); location.hash = 'demandes'; toast(verifie ? 'Votre demande est publiée' : 'Demande enregistrée. Vérifiez votre numéro pour que les artisans la voient');
   },
@@ -416,11 +406,10 @@ const opts = (l, vide) => `<option value="">${vide}</option>` + l.map(x => `<opt
   $(p + '-ville').innerHTML = opts(VILLES, p === 'f' ? 'Tout le Maroc' : 'Choisir');
   menuQuartier(p);
 });
-document.querySelectorAll('[data-pays]').forEach(s => s.innerHTML = $('l-pays').innerHTML);
 const invitation = new URLSearchParams(location.search).get('parrain');
 if (invitation) {
-  document.querySelectorAll('[name=parrain]').forEach(i => i.value = invitation.slice(0, 7).toUpperCase());
-  history.replaceState(null, '', location.pathname + (API.user ? location.hash : '#compte'));
+  $('s-parrain').value = invitation.slice(0, 7).toUpperCase(); inscription = true;
+  history.replaceState(null, '', location.pathname + location.hash);
 }
 (async () => {
   let type = null;

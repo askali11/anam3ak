@@ -4,6 +4,7 @@ Application web pour chercher et qualifier les artisans au Maroc.
 
 ## Ce que fait l'application
 
+- La première page ne montre que la connexion et la création de compte ; tout le reste demande d'être connecté
 - Le client publie son besoin ; les artisans du métier et de la ville répondent avec leur prix ; le client compare et choisit
 - Les téléphones ne s'échangent qu'après ce choix
 - Annuaire par métier, ville et quartier (Casablanca, Rabat, Témara, Tanger, Fès, Meknès)
